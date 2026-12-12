@@ -105,9 +105,19 @@ func _test_economy_bounds() -> void:
 		_expect(
 			float(result.tip) <= 1.81
 			and is_equal_approx(float(result.delivery_fee), 5.0)
-			and float(result.pay) <= 6.81,
+			and float(result.pay) - float(result.streak_bonus) <= 6.81,
 			"tips should remain optional and modest beside the delivery fee"
 		)
+		var expected := 1.5 if (_delivery + 1) % 3 == 0 else 0.0
+		_expect(is_equal_approx(result.streak_bonus, expected)
+			and is_equal_approx(result.pay, 5.0 + result.tip + expected),
+			"each third consecutive five-star ride earns a separate bonus")
+	var interrupted := economy.apply_delivery_outcome({
+		"elapsed_seconds": 70.0, "estimate_seconds": 90.0, "collisions": 1,
+		"base_pay": 5.0, "base_tip": 0.0,
+	})
+	_expect(economy.five_star_streak == 0 and interrupted.streak_bonus == 0.0,
+		"a collision on the third ride breaks the streak before payout")
 	economy.free()
 	_expect(
 		CustomerCatalog.get_order_profiles().size() == 7,

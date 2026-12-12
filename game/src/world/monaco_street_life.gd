@@ -1,6 +1,9 @@
 extends "res://src/world/street_life_manager.gd"
 
 
+const FORMULA_COLORS := [Color("ed2944"), Color("07b9c9"), Color("ff8b12")]
+
+
 func _city() -> Node:
 	return get_tree().get_first_node_in_group("terrain_provider")
 
@@ -29,14 +32,43 @@ func _spawn_traffic() -> void:
 		var route_index := index % routes.size()
 		var route: Array[Vector3] = []
 		route.assign(routes[route_index])
-		var segment_index := index % route.size()
-		var next_index := (segment_index + 1) % route.size()
-		var progress := 0.14 + float(index % 4) * 0.2
+		var per_route := int(ceil(11.0 / float(routes.size())))
+		var slot := int(index / routes.size())
 		var car := _create_car(index)
-		car.configure(route, next_index, 4.2 + float(route_index) * 0.35)
-		car.position = route[segment_index].lerp(route[next_index], progress)
+		car.configure(route, 0, 4.2 + float(route_index) * 0.35, 1.6)
 		add_child(car)
+		car.place_at_fraction(float(slot) / float(per_route) + 0.05 * float(route_index))
 		_traffic.append(car)
+
+	var circuit: Array[Vector3] = terrain.formula_circuit()
+	for index in FORMULA_COLORS.size():
+		var racer := _create_formula(index)
+		racer.configure(circuit, 0, 8.5, 1.45)
+		add_child(racer)
+		racer.place_at_fraction(0.014 + float(index) / FORMULA_COLORS.size())
+		_traffic.append(racer)
+
+
+func _create_formula(index: int) -> CharacterBody3D:
+	var car := CharacterBody3D.new()
+	car.name = "Formula%02d" % (index + 1)
+	car.set_script(TrafficAgentScript)
+	car.set_meta("vehicle_type", "formula")
+	car.vehicle_length = 4.68
+	car.collision_layer = 2
+	car.collision_mask = 3
+	_set_actor_collision(car, Vector3(1.98, 1.08, car.vehicle_length), 0.02)
+	_add_actor_visual(car, "formula", 0.52)
+	car.motion_material.set_shader_parameter("paint", FORMULA_COLORS[index])
+	return car
+
+
+func _apply_density(phase: String) -> void:
+	super._apply_density(phase)
+	# Keep the three exhibition cars in addition to the normal daily traffic.
+	for car in _traffic:
+		if car.get_meta("vehicle_type") == "formula":
+			_set_agent_active(car, true)
 
 
 func _spawn_pedestrians() -> void:

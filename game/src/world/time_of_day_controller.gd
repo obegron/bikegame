@@ -95,28 +95,35 @@ func _process(delta: float) -> void:
 	environment.background_color = sky_color
 	# Warm key and cool fill give molded shapes volume throughout the day.
 	environment.ambient_light_color = sky_color.lerp(
-		light_color,
-		0.48 + mediterranean_warmth * 0.08
+		Color("b6c6da"),
+		0.65
 	)
-	environment.ambient_light_energy = maxf(0.04, light_energy * 0.36)
+	environment.ambient_light_energy = maxf(0.04, light_energy * lerpf(0.24, 0.38, cloudiness))
 	environment.tonemap_exposure = lerpf(1.0, 0.88, daylight) * lerpf(1.0, 0.94, cloudiness)
 	environment.adjustment_contrast = lerpf(1.02, 1.08, daylight)
 	environment.adjustment_saturation = (
-		lerpf(1.0, 1.08 + mediterranean_warmth * 0.025, daylight)
+		lerpf(1.0, 1.02 + mediterranean_warmth * 0.025, daylight)
 		* lerpf(1.0, 0.88, cloudiness)
 	)
-	environment.fog_enabled = weather_fog > 0.002
+	# A trace of clear-air haze separates the far hills without washing out streets.
+	environment.fog_enabled = true
 	environment.fog_light_color = sky_color.lerp(Color("aab3b3"), 0.58)
 	environment.fog_light_energy = lerpf(0.72, 0.94, daylight)
-	environment.fog_density = lerpf(0.0, 0.032, weather_fog)
+	environment.fog_density = lerpf(0.00045 * daylight, 0.032, weather_fog)
 	environment.fog_height = 2.5
-	environment.fog_height_density = 0.08
+	environment.fog_height_density = 0.08 * weather_fog
 	environment.fog_aerial_perspective = 0.62
-	environment.fog_sky_affect = lerpf(0.48, 0.88, weather_fog)
+	environment.fog_sky_affect = lerpf(0.0, 0.88, weather_fog)
 	_sun.light_color = light_color
-	_sun.light_energy = light_energy * 0.98
-	_sun.rotation_degrees.x = -15.0 - sin((hour - 6.0) / 24.0 * TAU) * 55.0
-	_sun.rotation_degrees.y = hour / 24.0 * 360.0 - 90.0
+	_sun.light_energy = light_energy * 1.12
+	# Compatibility lighting accumulates in sRGB. Leave more headroom on
+	# sunlit plaster and sand while retaining the same night lighting.
+	if RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		_sun.light_energy *= lerpf(1.0, 0.62, daylight)
+		environment.ambient_light_energy *= lerpf(1.0, 0.72, daylight)
+	# Keep the cascades stable through the accelerated day. Fixed-kernel
+	# filtering also avoids the stochastic penumbra noise of angular lights.
+	_sun.shadow_opacity = daylight * lerpf(0.83, 0.38, cloudiness)
 	_update_sky(sky_color, light_color, light_energy, cloudiness, rain, lightning)
 
 
@@ -211,7 +218,9 @@ func _update_sky(
 	var cloud_night_color := sky_color.lightened(0.12)
 	var clouds := cloud_night_color.lerp(cloud_day_color, daylight)
 	clouds = clouds.lerp(Color("657075"), rain * 0.56)
-	var sun_direction := -_sun.global_transform.basis.z.normalized()
+	# Light rays travel along -Z; the sky and specular reflection need the
+	# direction toward the sun (+Z), not the direction the rays travel.
+	var sun_direction := _sun.global_transform.basis.z.normalized()
 	var reflected_sun_color := light_color.lightened(0.08)
 	_sky_material.set_shader_parameter("zenith_color", zenith)
 	_sky_material.set_shader_parameter("horizon_color", horizon)

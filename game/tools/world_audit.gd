@@ -812,6 +812,7 @@ func _audit_buildings(
 		var footprint := _footprint_points(center, axis_x, axis_z, half_x, half_z)
 		foundations.append({
 			"name": foundation.name,
+			"building_owner": String(foundation.get_meta("building_owner", "")),
 			"center": [center.x, center.z],
 			"footprint": _vector2_array_to_pairs(footprint),
 			"maximum_gap": maximum_gap,
@@ -865,6 +866,14 @@ func _audit_buildings(
 		var first: Dictionary = foundations[first_index]
 		for second_index in range(first_index + 1, foundations.size()):
 			var second: Dictionary = foundations[second_index]
+			# A main house and its attached croft wing are one building. Their
+			# foundations intentionally interlock to seal sloped terrain and should
+			# not hide genuine parcel-to-parcel collisions in the audit output.
+			if (
+				not String(first.building_owner).is_empty()
+				and first.building_owner == second.building_owner
+			):
+				continue
 			var overlap_polygons := Geometry2D.intersect_polygons(
 				_pairs_to_vector2_array(first.footprint),
 				_pairs_to_vector2_array(second.footprint)

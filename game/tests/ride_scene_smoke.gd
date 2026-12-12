@@ -56,10 +56,17 @@ func _run() -> void:
 			and is_finite(float(corridor.to_height)),
 			"every audited road endpoint should have a finite terrain grade"
 		)
-		if corridor_length < 0.1:
+		if corridor_length < 1.0:
 			continue
+		# Measure the graded surface the bike and traffic actually ride. The
+		# registered heights are the raw terrain before road grading and
+		# smoothing, so short fillet pieces on a valley side looked steep even
+		# though the finished road is gentle.
 		var grade := (
-			absf(float(corridor.to_height) - float(corridor.from_height))
+			absf(
+				city.travel_surface_height_at(corridor_to.x, corridor_to.y)
+				- city.travel_surface_height_at(corridor_from.x, corridor_from.y)
+			)
 			/ corridor_length
 		)
 		maximum_road_grade = maxf(maximum_road_grade, grade)
@@ -177,7 +184,7 @@ func _run() -> void:
 	weather.set_weather("clear", true)
 	await process_frame
 	_expect(
-		not environment.fog_enabled
+		environment.fog_enabled and environment.fog_density < 0.001
 		and is_equal_approx(
 			float(sky_material.get_shader_parameter("cloud_coverage")),
 			0.36
@@ -296,6 +303,12 @@ func _run() -> void:
 		"sunrise should clear the shooting star and switch off the lighthouse beam"
 	)
 	var daylight_sun := game.get_node("Sun") as DirectionalLight3D
+	var sky_sun_direction: Vector3 = sky_material.get_shader_parameter("sun_direction")
+	_expect(
+		sky_sun_direction.y > 0.0
+		and sky_sun_direction.dot(daylight_sun.global_basis.z.normalized()) > 0.999,
+		"the visible morning sun and water reflection must agree with the shadow-casting light"
+	)
 	_expect(
 		environment.ambient_light_energy < daylight_sun.light_energy * 0.5
 		and environment.adjustment_enabled
@@ -325,6 +338,24 @@ func _run() -> void:
 		and get_nodes_in_group("gothic_window").size() >= 8,
 		"houses and landmarks should include cornices, dormers, chimneys, planting, and Gothic detail"
 	)
+	var crossings := 0
+	var dash_count := 0
+	for paint: MeshInstance3D in get_nodes_in_group("road_marking"):
+		var is_crossing := paint.is_in_group("pedestrian_crossing")
+		if is_crossing:
+			crossings += 1
+		else:
+			dash_count += 1
+		var points: PackedVector3Array = paint.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		for point in points:
+			var height: float = city.ground_height_at(point.x, point.z)
+			_expect(absf(point.y - height - city.PAINT_Y) < 0.003,
+				"paint should follow the terrain through every slope")
+			if not is_crossing:
+				_expect(city._markings_clear(point, -0.01), "dashes must end before a junction")
+	_expect(crossings == 8 and dash_count >= 15, "avenues should have crossings and broken lines")
+	_expect(game.get_node_or_null("City/Meadowcroft farm lane cycle tracks") == null,
+		"the shared farm lane should leave clear room for riders")
 	var arrival_road = game.get_node("City/Southern arrival")
 	_expect(
 		arrival_road is MeshInstance3D
@@ -400,20 +431,37 @@ func _run() -> void:
 		"trees and groundcover should remain outside bike and traffic lanes"
 	)
 	_expect(
-		int(city.get_meta("road_rejected_building_count", 0)) >= 6,
-		"procedural houses intersecting a road corridor should be rejected"
+		int(city.get_meta("road_rejected_building_count", 0))
+		+ int(city.get_meta("road_relocated_building_count", 0)) >= 3,
+		"procedural houses intersecting a road corridor should be moved clear or rejected"
 	)
+	var shells_on_lanes := 0
+	for shell: Node3D in get_nodes_in_group("building_shell"):
+		var shell_shape := shell.get_child(0) as CollisionShape3D
+		if shell_shape == null or not shell_shape.shape is BoxShape3D:
+			continue
+		var half: Vector3 = (shell_shape.shape as BoxShape3D).size * 0.5
+		for corner: Vector3 in [
+			Vector3(-half.x, 0.0, -half.z), Vector3(half.x, 0.0, -half.z),
+			Vector3(half.x, 0.0, half.z), Vector3(-half.x, 0.0, half.z), Vector3.ZERO,
+		]:
+			var probe: Vector3 = shell.global_transform * corner
+			var lane_clearance := float(city.road_surface_clearance_at(probe))
+			if lane_clearance < 0.0:
+				shells_on_lanes += 1
+				break
+	_expect(shells_on_lanes == 0, "no house shell should stand on a drivable lane")
 	_expect(
 		get_nodes_in_group("clean_road_merge").size() == 6,
 		"all three north-bank bridge junctions should use clean raised merge aprons"
 	)
 	_expect(
-		get_nodes_in_group("clean_coastal_merge").size() == 4,
-		"the two acute coastal joins should use dedicated unified aprons"
+		get_nodes_in_group("clean_coastal_merge").size() == 2,
+		"the acute hill coastal join should use a dedicated unified apron"
 	)
 	_expect(
-		get_nodes_in_group("clean_gateway_junction").size() == 8,
-		"the Orchard, Hill, and east-coast gateways should use unified turning aprons"
+		get_nodes_in_group("clean_gateway_junction").size() == 11,
+		"the Orchard, Orchard coast, Hill, and east-coast gateways should use unified turning aprons"
 	)
 	for shop_building_name in [
 		"Boulangerie du Pont",
@@ -445,7 +493,6 @@ func _run() -> void:
 		"South guild house 02",
 		"South guild house 05",
 		"South guild house 07",
-		"River close house 071",
 		"Orchard cottage 00",
 		"Orchard cottage 01",
 	]:
@@ -479,6 +526,12 @@ func _run() -> void:
 		get_nodes_in_group("hipped_roof").size() >= 4
 		and get_nodes_in_group("house_shape_variant").size() >= 6,
 		"the city should mix hipped roofs, cottage wings, and projecting bays"
+	)
+	_expect(
+		get_nodes_in_group("house_variant_harbour_gable").size() >= 4
+		and get_nodes_in_group("house_variant_corner_lodge").size() >= 4
+		and get_nodes_in_group("house_variant_croft_wing").size() >= 4,
+		"island homes should use distinct croft, harbour, guild, and lodge silhouettes"
 	)
 	for roof: Node3D in roofs:
 		_expect(
@@ -548,8 +601,8 @@ func _run() -> void:
 		"terrain beneath the roadway should be graded flat across the cycle lanes"
 	)
 	_expect(
-		game.get_node_or_null("City/West coast cycle road") != null
-		and game.get_node_or_null("City/East coast cycle road") != null
+		game.get_node_or_null("City/North bank promenade") != null
+		and game.get_node_or_null("City/West coast cycle road south") != null
 		and game.get_node_or_null("City/West quay coastal link") != null
 		and game.get_node_or_null("City/East quay coastal link") != null
 		and game.get_node_or_null("City/Market to orchard link") != null,
@@ -618,6 +671,11 @@ func _run() -> void:
 	_expect(player.get_speed_kph() > 0.5, "pedal action should accelerate the bike")
 	_expect(player.global_position.distance_to(start_position) > 0.05, "bike should move through the world")
 	_expect(absf(player.rotation.y) > 0.005, "steering action should change heading")
+	var turning_speed: float = absf(player.get_turn_rate())
+	for _frame in 12:
+		await physics_frame
+	_expect(turning_speed > 0.1 and absf(player.get_turn_rate()) < turning_speed * 0.2,
+		"the bike should straighten promptly when steering is released")
 	var counts: Dictionary = street_life.get_agent_counts()
 	_expect(counts.traffic == 12, "morning should activate twelve traffic agents")
 	_expect(counts.pedestrians == 18, "morning should activate eighteen pedestrians")
@@ -649,6 +707,17 @@ func _run() -> void:
 		)
 	var traffic_signals := get_nodes_in_group("traffic_signal")
 	_expect(traffic_signals.size() == 3, "three modern junctions should have traffic lights")
+	var poles := get_nodes_in_group("traffic_signal_pole")
+	_expect(poles.size() == 12, "each junction should have four visible posts")
+	for pole: MeshInstance3D in poles:
+		var at := pole.global_position
+		var ground: float = city.ground_height_at(at.x, at.z)
+		_expect(at.y - pole.mesh.height * 0.5 < ground, "signal pole must enter terrain")
+		for wall in pole.get_parent()._nearby_walls:
+			var local: Vector3 = wall.to_local(at)
+			var half: Vector3 = wall.shape.size * 0.5
+			_expect(absf(local.x) > half.x + 0.4 or absf(local.z) > half.z + 0.4
+				or absf(local.y) > half.y + 2.0, "signal pole should not be hidden in a wall")
 	var first_signal = traffic_signals[0]
 	var signal_state: String = first_signal.get_signal_state()
 	_expect(

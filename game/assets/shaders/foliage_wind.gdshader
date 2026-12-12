@@ -9,13 +9,7 @@ uniform float wind_height : hint_range(0.1, 3.0) = 0.8;
 uniform float wind_speed : hint_range(0.0, 4.0) = 1.15;
 
 varying float instance_variation;
-varying vec3 foliage_pattern_position;
-
-
-float foliage_hash(vec3 value) {
-	vec3 cell = floor(value);
-	return fract(sin(dot(cell, vec3(12.9898, 78.233, 45.164))) * 43758.5453);
-}
+varying float leaf_light;
 
 
 void vertex() {
@@ -29,7 +23,8 @@ void vertex() {
 	VERTEX.x += sway * height_weight;
 	VERTEX.z += sway * 0.38 * height_weight;
 	instance_variation = INSTANCE_CUSTOM.g;
-	foliage_pattern_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	// Bake soft self-shading into the moving canopy in local space.
+	leaf_light = clamp(0.39 + 0.32 * NORMAL.y + 0.41 * height_weight, 0.0, 1.0);
 }
 
 
@@ -37,13 +32,9 @@ void fragment() {
 	vec3 cool_tint = vec3(0.84, 0.94, 0.87);
 	vec3 warm_tint = vec3(1.06, 1.01, 0.82);
 	vec3 tint = mix(cool_tint, warm_tint, instance_variation);
-	float dapple = smoothstep(
-		0.28,
-		0.82,
-		foliage_hash(foliage_pattern_position * 1.55)
-	);
-	vec3 detailed_color = mix(base_color.rgb, secondary_color.rgb, instance_variation * detail_mix);
-	ALBEDO = detailed_color * tint;
-	ROUGHNESS = 0.58;
-	METALLIC = 0.0;
+	float blend = detail_mix * (0.53 * instance_variation + 0.47 * leaf_light);
+	vec3 detailed_color = mix(base_color.rgb, secondary_color.rgb, blend);
+	vec3 light = mix(vec3(0.55, 0.68, 0.73), vec3(1.14, 1.09, 0.98), leaf_light);
+	ALBEDO = detailed_color * tint * light;
+	ROUGHNESS = 0.79;
 }

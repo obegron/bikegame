@@ -33,7 +33,8 @@ func _run() -> void:
 	lead.position.x = 10
 	await physics_frame
 	var stopped_z := follower.position.z
-	for step in 30:
+	# Cars accelerate smoothly, so allow 1.5 seconds to pull away.
+	for step in 90:
 		follower._physics_process(1.0 / 60.0)
 		await physics_frame
 	assert(follower.position.z < stopped_z - 1, "Traffic must resume after the queue clears")

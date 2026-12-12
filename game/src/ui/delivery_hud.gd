@@ -27,6 +27,7 @@ const CustomerCatalog = preload("res://src/core/customer_catalog.gd")
 
 
 func _ready() -> void:
+	add_child(preload("res://src/ui/ride_instruments.gd").new())
 	var panel_style := StyleBoxFlat.new()
 	panel_style.bg_color = Color("183c46", 0.94)
 	panel_style.set_corner_radius_all(16)
@@ -35,7 +36,7 @@ func _ready() -> void:
 	panel_style.shadow_color = Color(0.03, 0.1, 0.14, 0.2)
 	panel_style.shadow_size = 8
 	$ObjectivePanel.add_theme_stylebox_override("panel", panel_style)
-	for label in [detail_label, prompt_label, customer_label]:
+	for label in [objective_label, detail_label, prompt_label, customer_label]:
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	$ObjectivePanel/Margin/VBox/CustomerRow/Portrait.custom_minimum_size = Vector2(56, 56)
 	customer_row.custom_minimum_size.y = 56
@@ -59,9 +60,10 @@ func _fit_objective_panel() -> void:
 
 func _update_stats() -> void:
 	var economy: Dictionary = game.get_economy_snapshot()
+	var streak := int(economy.get("five_star_streak", 0)) % EconomyService.BONUS_INTERVAL
 	var rating_text := "—" if economy.deliveries == 0 else "%0.1f" % economy.average_rating
 	stats_label.text = (
-		"$%0.2f     ★ %s     %d deliveries     %0.2f km     %s  %s  •  %s"
+		"$%0.2f     ★ %s     %d deliveries     %0.2f km     %s  %s  •  %s          5★ streak   %d/%d   +$%.2f"
 		% [
 			economy.money,
 			rating_text,
@@ -70,6 +72,7 @@ func _update_stats() -> void:
 			clock.get_time_text(),
 			clock.get_phase().capitalize(),
 			weather.get_weather_name() if weather != null else "Clear",
+			streak, EconomyService.BONUS_INTERVAL, EconomyService.STREAK_BONUS,
 		]
 	)
 
@@ -78,19 +81,17 @@ func _update_objective() -> void:
 	var order = game.get_active_order()
 	if order != null:
 		_update_customer_card(order)
-		objective_label.text = order.get_state_text().to_upper()
-		detail_label.text = (
-			"%s  •  %dm away  •  %ds / %ds estimate"
-			% [
-				order.get_objective_name(),
-				int(round(game.get_objective_distance())),
-				int(round(order.elapsed_seconds)),
-				int(round(order.estimate_seconds)),
-			]
-		)
-		prompt_label.text = "Pickup is automatic" if order.state == DeliveryOrderType.State.TO_PICKUP else "Drop-off is automatic"
+		var pickup: bool = order.state == DeliveryOrderType.State.TO_PICKUP
+		var remaining := ceili(order.estimate_seconds - order.elapsed_seconds)
+		objective_label.text = ("PICKUP" if pickup else "DROP-OFF") + "   /   " + order.get_objective_name()
+		detail_label.text = "%d m away   •   Automatic %s" % [
+			roundi(game.get_objective_distance()), "pickup" if pickup else "drop-off"]
+		prompt_label.text = ("%ds to beat the estimate" % remaining if remaining >= 0
+			else "%ds past estimate   •   You can still deliver" % -remaining)
+		prompt_label.self_modulate = Color.WHITE if remaining > 10 else Color(1.7, 0.83, 0.74)
 		return
 
+	prompt_label.self_modulate = Color.WHITE
 	var offers: Array = game.get_offers()
 	if offers.is_empty():
 		customer_row.visible = false
@@ -100,16 +101,9 @@ func _update_objective() -> void:
 		return
 	var offer = offers[0]
 	_update_customer_card(offer)
-	objective_label.text = "%s OFFER" % offer.kind.to_upper()
-	detail_label.text = (
-		"%s → %s  •  $%0.2f fee  •  about %ds"
-		% [
-			offer.pickup_name,
-			offer.dropoff_name,
-			offer.base_pay,
-			int(offer.estimate_seconds),
-		]
-	)
+	objective_label.text = "%s OFFER   •   $%.2f   •   ~%ds" % [
+		offer.kind.to_upper(), offer.base_pay, roundi(offer.estimate_seconds)]
+	detail_label.text = "%s → %s" % [offer.pickup_name, offer.dropoff_name]
 	prompt_label.text = (
 		"SPACE/A accept   •   Q/X decline   •   %ds"
 		% int(ceil(game.get_offer_remaining_seconds(offer)))
@@ -161,3 +155,6 @@ func _update_result() -> void:
 			result.pay,
 		]
 	)
+	var bonus := float(result.get("streak_bonus", 0.0))
+	if bonus > 0:
+		result_label.text += "\n★ Five-star streak bonus included   +$%.2f" % bonus

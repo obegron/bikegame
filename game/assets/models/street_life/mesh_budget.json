@@ -1,62 +1,66 @@
 {
   "car": {
-    "triangles": 3024,
+    "triangles": 3220,
     "materials": 1
   },
   "taxi": {
-    "triangles": 4968,
+    "triangles": 3604,
     "materials": 1
   },
   "bus": {
-    "triangles": 3456,
+    "triangles": 3436,
     "materials": 1
   },
   "pickup": {
-    "triangles": 3456,
+    "triangles": 3652,
     "materials": 1
   },
   "truck": {
-    "triangles": 3780,
+    "triangles": 3412,
+    "materials": 1
+  },
+  "formula": {
+    "triangles": 4740,
     "materials": 1
   },
   "person_0": {
-    "triangles": 3768,
+    "triangles": 3984,
     "materials": 1
   },
   "person_1": {
-    "triangles": 3876,
+    "triangles": 4092,
     "materials": 1
   },
   "person_2": {
-    "triangles": 3816,
+    "triangles": 4032,
     "materials": 1
   },
   "person_3": {
-    "triangles": 3816,
+    "triangles": 4032,
     "materials": 1
   },
   "dog": {
-    "triangles": 3156,
+    "triangles": 3664,
     "materials": 1
   },
   "fox": {
-    "triangles": 3384,
+    "triangles": 4104,
     "materials": 1
   },
   "horse": {
-    "triangles": 3492,
+    "triangles": 4004,
     "materials": 1
   },
   "cow": {
-    "triangles": 3720,
+    "triangles": 4064,
     "materials": 1
   },
   "pig": {
-    "triangles": 4056,
+    "triangles": 3544,
     "materials": 1
   },
   "goose": {
-    "triangles": 1836,
+    "triangles": 2556,
     "materials": 1
   }
 }

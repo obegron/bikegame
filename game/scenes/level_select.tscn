@@ -1,34 +1,24 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene format=3]
 
 [ext_resource type="Script" path="res://src/ui/level_select.gd" id="1_select"]
+[ext_resource type="Texture2D" path="res://assets/routes/caledonian.png" id="2_island"]
+[ext_resource type="Texture2D" path="res://assets/routes/monaco.png" id="3_monaco"]
 
-[sub_resource type="StyleBoxFlat" id="Style_panel"]
-bg_color = Color(0.025, 0.045, 0.06, 0.92)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.66, 0.76, 0.75, 0.44)
+[sub_resource type="StyleBoxEmpty" id="Clear"]
+
+[sub_resource type="StyleBoxFlat" id="Idle"]
+bg_color = Color(0.10, 0.28, 0.33, 1)
 corner_radius_top_left = 12
 corner_radius_top_right = 12
 corner_radius_bottom_right = 12
 corner_radius_bottom_left = 12
 
-[sub_resource type="StyleBoxFlat" id="Style_button"]
-bg_color = Color(0.11, 0.22, 0.27, 0.98)
-border_width_left = 2
-border_width_top = 2
-border_width_right = 2
-border_width_bottom = 2
-border_color = Color(0.92, 0.69, 0.28, 0.7)
-corner_radius_top_left = 8
-corner_radius_top_right = 8
-corner_radius_bottom_right = 8
-corner_radius_bottom_left = 8
-content_margin_left = 18.0
-content_margin_top = 14.0
-content_margin_right = 18.0
-content_margin_bottom = 14.0
+[sub_resource type="StyleBoxFlat" id="Selected"]
+bg_color = Color(1, 0.79, 0.32, 1)
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_right = 12
+corner_radius_bottom_left = 12
 
 [node name="LevelSelect" type="Control"]
 layout_mode = 3
@@ -39,16 +29,6 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_select")
 
-[node name="Shade" type="ColorRect" parent="."]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-mouse_filter = 2
-color = Color(0.015, 0.025, 0.035, 0.22)
-
 [node name="Center" type="CenterContainer" parent="."]
 layout_mode = 1
 anchors_preset = 15
@@ -58,9 +38,9 @@ grow_horizontal = 2
 grow_vertical = 2
 
 [node name="Panel" type="PanelContainer" parent="Center"]
-custom_minimum_size = Vector2(850, 530)
+custom_minimum_size = Vector2(1072, 580)
 layout_mode = 2
-theme_override_styles/panel = SubResource("Style_panel")
+theme_override_styles/panel = SubResource("Clear")
 
 [node name="Margin" type="MarginContainer" parent="Center/Panel"]
 layout_mode = 2
@@ -71,96 +51,114 @@ theme_override_constants/margin_bottom = 32
 
 [node name="Content" type="VBoxContainer" parent="Center/Panel/Margin"]
 layout_mode = 2
-theme_override_constants/separation = 18
+theme_override_constants/separation = 14
 
-[node name="Title" type="Label" parent="Center/Panel/Margin/Content"]
-layout_mode = 2
-theme_override_colors/font_color = Color(1, 0.84, 0.42, 1)
-theme_override_font_sizes/font_size = 38
-text = "CHOOSE YOUR DELIVERY ROUTE"
-horizontal_alignment = 1
 
 [node name="Subtitle" type="Label" parent="Center/Panel/Margin/Content"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.8, 0.88, 0.89, 1)
-theme_override_font_sizes/font_size = 17
-text = "Your earnings and exercise progress continue across both cities."
+theme_override_colors/font_color = Color(0.45, 0.94, 0.80, 1)
+theme_override_font_sizes/font_size = 16
+text = "I S L A N D    /    C O U R I E R"
+horizontal_alignment = 1
+
+[node name="Title" type="Label" parent="Center/Panel/Margin/Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.98, 0.9, 1)
+theme_override_font_sizes/font_size = 46
+text = "Where are you riding today?"
 horizontal_alignment = 1
 
 [node name="Cards" type="HBoxContainer" parent="Center/Panel/Margin/Content"]
 layout_mode = 2
-size_flags_vertical = 3
-theme_override_constants/separation = 20
+theme_override_constants/separation = 36
 
 [node name="Caledonian" type="VBoxContainer" parent="Center/Panel/Margin/Content/Cards"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_constants/separation = 12
+theme_override_constants/separation = 10
+
+[node name="View" type="TextureRect" parent="Center/Panel/Margin/Content/Cards/Caledonian"]
+custom_minimum_size = Vector2(0, 252)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+mouse_filter = 0
+texture = ExtResource("2_island")
+expand_mode = 1
+stretch_mode = 6
 
 [node name="Name" type="Label" parent="Center/Panel/Margin/Content/Cards/Caledonian"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.82, 0.51, 1)
-theme_override_font_sizes/font_size = 25
-text = "CALEDONIAN ISLAND"
+theme_override_colors/font_color = Color(1, 0.98, 0.9, 1)
+theme_override_font_sizes/font_size = 28
+text = "Caledonian Island"
 horizontal_alignment = 1
 
 [node name="Description" type="Label" parent="Center/Panel/Margin/Content/Cards/Caledonian"]
-custom_minimum_size = Vector2(0, 150)
 layout_mode = 2
-size_flags_vertical = 3
-text = "Heritage old town, rolling countryside, farm lanes, beaches, cliffs and bridges.\n\nA varied, relaxed island ride."
+theme_override_colors/font_color = Color(0.73, 0.85, 0.85, 1)
+theme_override_font_sizes/font_size = 16
+text = "Rolling farm lanes, stone bridges and old town streets"
 horizontal_alignment = 1
-vertical_alignment = 1
-autowrap_mode = 2
 
 [node name="CaledonianButton" type="Button" parent="Center/Panel/Margin/Content/Cards/Caledonian"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 64)
+custom_minimum_size = Vector2(0, 54)
 layout_mode = 2
+mouse_default_cursor_shape = 2
 focus_neighbor_right = NodePath("../../Monaco/MonacoButton")
-theme_override_font_sizes/font_size = 18
-theme_override_styles/normal = SubResource("Style_button")
-theme_override_styles/hover = SubResource("Style_button")
-theme_override_styles/focus = SubResource("Style_button")
-text = "RIDE ISLAND  [1]"
-
-[node name="Divider" type="VSeparator" parent="Center/Panel/Margin/Content/Cards"]
-layout_mode = 2
+theme_override_font_sizes/font_size = 19
+theme_override_colors/font_focus_color = Color(0.05, 0.16, 0.20, 1)
+theme_override_colors/font_hover_color = Color(0.05, 0.16, 0.20, 1)
+theme_override_styles/normal = SubResource("Idle")
+theme_override_styles/hover = SubResource("Selected")
+theme_override_styles/focus = SubResource("Selected")
+text = "1     Ride Caledonian"
 
 [node name="Monaco" type="VBoxContainer" parent="Center/Panel/Margin/Content/Cards"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_constants/separation = 12
+theme_override_constants/separation = 10
+
+[node name="View" type="TextureRect" parent="Center/Panel/Margin/Content/Cards/Monaco"]
+custom_minimum_size = Vector2(0, 252)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+mouse_filter = 0
+texture = ExtResource("3_monaco")
+expand_mode = 1
+stretch_mode = 6
 
 [node name="Name" type="Label" parent="Center/Panel/Margin/Content/Cards/Monaco"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.95, 0.82, 0.51, 1)
-theme_override_font_sizes/font_size = 25
-text = "MONACO CORNICHE"
+theme_override_colors/font_color = Color(1, 0.98, 0.9, 1)
+theme_override_font_sizes/font_size = 28
+text = "Monaco Corniche"
 horizontal_alignment = 1
 
 [node name="Description" type="Label" parent="Center/Panel/Margin/Content/Cards/Monaco"]
-custom_minimum_size = Vector2(0, 150)
 layout_mode = 2
-size_flags_vertical = 3
-text = "A Mediterranean harbour beneath dense hillside terraces, switchbacks, a tunnel, casino quarter, palms and yachts.\n\nShorter roads; much bigger climbs."
+theme_override_colors/font_color = Color(0.73, 0.85, 0.85, 1)
+theme_override_font_sizes/font_size = 16
+text = "Steep climbs and hairpins above the harbour"
 horizontal_alignment = 1
-vertical_alignment = 1
-autowrap_mode = 2
 
 [node name="MonacoButton" type="Button" parent="Center/Panel/Margin/Content/Cards/Monaco"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 64)
+custom_minimum_size = Vector2(0, 54)
 layout_mode = 2
+mouse_default_cursor_shape = 2
 focus_neighbor_left = NodePath("../../Caledonian/CaledonianButton")
-theme_override_font_sizes/font_size = 18
-theme_override_styles/normal = SubResource("Style_button")
-theme_override_styles/hover = SubResource("Style_button")
-theme_override_styles/focus = SubResource("Style_button")
-text = "RIDE MONACO  [2]"
+theme_override_font_sizes/font_size = 19
+theme_override_colors/font_focus_color = Color(0.05, 0.16, 0.20, 1)
+theme_override_colors/font_hover_color = Color(0.05, 0.16, 0.20, 1)
+theme_override_styles/normal = SubResource("Idle")
+theme_override_styles/hover = SubResource("Selected")
+theme_override_styles/focus = SubResource("Selected")
+text = "2     Ride Monaco"
 
 [node name="Hint" type="Label" parent="Center/Panel/Margin/Content"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.7, 0.78, 0.8, 1)
-text = "Keyboard, gamepad, or bike controls work after the level loads."
+theme_override_colors/font_color = Color(0.73, 0.85, 0.85, 1)
+theme_override_font_sizes/font_size = 15
+text = "Earnings, streaks and ride stats carry over between islands."
 horizontal_alignment = 1

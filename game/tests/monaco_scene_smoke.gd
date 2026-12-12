@@ -94,6 +94,12 @@ func _run() -> void:
 			"the northern cliff-top neighbourhood should remain on solid island terrain"
 		)
 	var paths: Array[Dictionary] = city.minimap_road_paths()
+	var line_count := 0
+	for paint: MeshInstance3D in get_nodes_in_group("road_marking"):
+		line_count += 1
+		for point: Vector3 in paint.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+			_expect(city._markings_clear(point, -0.01), "lane markings must clear Monaco junctions")
+	_expect(line_count == paths.size(), "each Monaco road should have a continuous marking layout")
 	var circumferential_route := {}
 	for path: Dictionary in paths:
 		if String(path.name) == "Island circumferential route":
@@ -228,6 +234,25 @@ func _run() -> void:
 		"the shared order service should consume Monaco's locations"
 	)
 
+	var racers: Array[Node3D] = []
+	var finishes := {}
+	for agent in get_nodes_in_group("traffic"):
+		if agent.get_meta("vehicle_type") == "formula":
+			racers.append(agent)
+			finishes[agent.motion_material.get_shader_parameter("paint")] = true
+			_expect(agent.visible and not agent.get_node("CollisionShape3D").disabled,
+				"formula traffic should be visible and interact with the bike")
+	_expect(racers.size() == 3 and finishes.size() == 3, "three distinct Monaco single seaters")
+	if not racers.is_empty():
+		var car = racers.front()
+		_expect(car._path_length > 800.0, "the formula lap should include both switchbacks")
+		for metre in int(car._path_length):
+			_expect(city.road_surface_clearance_at(car._point_at(metre)) < -1.0,
+				"the formula car should stay on the road throughout its lap")
+		var start: Vector3 = car.global_position
+		for frame in 12:
+			await physics_frame
+		_expect(car.global_position.distance_to(start) > 0.1, "the harbour car should drive away")
 	var counts: Dictionary = street_life.get_agent_counts()
 	_expect(
 		int(counts.traffic) >= 10

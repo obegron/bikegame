@@ -30,6 +30,8 @@ var last_result: Dictionary = {}
 var result_display_seconds := 0.0
 
 var _objective_marker: Node3D
+var _beacon_paint := StandardMaterial3D.new()
+var _pointer: MeshInstance3D
 var _last_player_position := Vector3.ZERO
 var _collisions_at_accept := 0
 var _pulse_time := 0.0
@@ -110,11 +112,7 @@ func _update_delivery_loop(delta: float) -> void:
 			return
 		var offered_order = offers[0]
 		var pickup: Vector3 = offered_order.pickup_position
-		_objective_marker.visible = true
-		_objective_marker.global_position = pickup + Vector3(0.0, 0.08, 0.0)
-		_pulse_time += delta
-		var preview_scale := 0.72 + sin(_pulse_time * 3.0) * 0.05
-		_objective_marker.scale = Vector3.ONE * preview_scale
+		_update_beacon(pickup, delta, false)
 		if (
 			player.global_position.distance_to(pickup) <= 4.0
 			and _auto_accept_request_seconds <= 0.0
@@ -124,10 +122,7 @@ func _update_delivery_loop(delta: float) -> void:
 		return
 
 	var target: Vector3 = order.get_objective_position()
-	_objective_marker.visible = true
-	_objective_marker.global_position = target + Vector3(0.0, 0.08, 0.0)
-	_pulse_time += delta
-	_objective_marker.scale = Vector3.ONE * (1.0 + sin(_pulse_time * 3.0) * 0.08)
+	_update_beacon(target, delta, order.state == DeliveryOrderType.State.TO_DROPOFF)
 
 	if not multiplayer_service.is_server_authority():
 		return
@@ -195,40 +190,43 @@ func _show_result(result: Dictionary, duration: float) -> void:
 	delivery_result_available.emit(last_result)
 
 
+func _update_beacon(target: Vector3, delta: float, dropoff: bool) -> void:
+	_objective_marker.visible = true
+	_objective_marker.global_position = target + Vector3.UP * 0.14
+	_pulse_time += delta
+	_beacon_paint.albedo_color = Color("72f0cd") if dropoff else Color("ffcd60")
+	_pointer.position.y = 3.3 + sin(_pulse_time * 3.0) * 0.23
+	_pointer.rotation.y = _pulse_time
+
+
 func _create_objective_marker() -> Node3D:
 	var marker := Node3D.new()
 	marker.name = "ObjectiveMarker"
 	marker.visible = false
+	_beacon_paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	for radius in [3.8, 3.42]:
+		var torus := TorusMesh.new()
+		torus.outer_radius = radius
+		torus.inner_radius = radius - 0.18
+		torus.ring_segments = 8
+		var ring := MeshInstance3D.new()
+		ring.mesh = torus
+		ring.material_override = _beacon_paint
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		marker.add_child(ring)
 
-	var ring_mesh := CylinderMesh.new()
-	ring_mesh.top_radius = 2.0
-	ring_mesh.bottom_radius = 2.0
-	ring_mesh.height = 0.12
-	var ring := MeshInstance3D.new()
-	ring.mesh = ring_mesh
-	ring.material_override = _marker_material(Color("ffd65a"), 0.9)
-	marker.add_child(ring)
-
-	var beam_mesh := CylinderMesh.new()
-	beam_mesh.top_radius = 0.18
-	beam_mesh.bottom_radius = 0.55
-	beam_mesh.height = 7.0
-	var beam := MeshInstance3D.new()
-	beam.position.y = 3.5
-	beam.mesh = beam_mesh
-	beam.material_override = _marker_material(Color("ffe794"), 0.38)
-	marker.add_child(beam)
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.76
+	cone.bottom_radius = 0
+	cone.height = 1.15
+	cone.radial_segments = 5
+	_pointer = MeshInstance3D.new()
+	_pointer.mesh = cone
+	_pointer.material_override = _beacon_paint
+	_pointer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	marker.add_child(_pointer)
 	add_child(marker)
 	return marker
-
-
-func _marker_material(color: Color, alpha: float) -> StandardMaterial3D:
-	var material := StandardMaterial3D.new()
-	color.a = alpha
-	material.albedo_color = color
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	return material
 
 
 func _create_pickup_signs(locations: Array[Dictionary]) -> void:
@@ -362,7 +360,7 @@ func _pickup_locations() -> Array[Dictionary]:
 		{
 			"name": "South Gate Burger Bar",
 			"position": Vector3(-12.0, 0.0, 54.0),
-			"sign_position": Vector3(-7.5, 0.0, 50.56),
+			"sign_position": Vector3(-8.0, 0.0, 45.26),
 			"sign_height": 9.1,
 			"sign_rotation_y": 0.0,
 			"sign_size": Vector2(4.8, 1.6),

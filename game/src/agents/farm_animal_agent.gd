@@ -1,4 +1,4 @@
-extends CharacterBody3D
+extends "res://src/agents/animal_agent.gd"
 
 var roam_points: Array[Vector3] = []
 var wander_speed := 0.65
@@ -6,8 +6,6 @@ var wander_speed := 0.65
 var _target_index := 0
 var _wait_seconds := 0.0
 var _terrain: Node
-var _visual_root: Node3D
-var _motion_time := 0.0
 var _rng := RandomNumberGenerator.new()
 
 
@@ -21,7 +19,6 @@ func _ready() -> void:
 	add_to_group("farm_animal")
 	add_to_group("obstacle")
 	_terrain = get_tree().get_first_node_in_group("terrain_provider")
-	_visual_root = get_node_or_null("VisualRoot") as Node3D
 	_rng.seed = hash(name)
 	_snap_to_terrain()
 
@@ -29,7 +26,6 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	if roam_points.is_empty():
 		return
-	_motion_time += delta
 	_wait_seconds = maxf(0.0, _wait_seconds - delta)
 	var direction := Vector3.ZERO
 	if _wait_seconds <= 0.0:
@@ -43,14 +39,8 @@ func _physics_process(delta: float) -> void:
 			direction.y = 0.0
 
 	velocity = direction.normalized() * wander_speed
-	if direction.length_squared() > 0.01:
-		look_at(global_position + direction, Vector3.UP)
-	move_and_slide()
+	move_animal(delta)
 	_snap_to_terrain()
-	if _visual_root != null:
-		var moving_amount := clampf(velocity.length() / maxf(wander_speed, 0.01), 0.0, 1.0)
-		_visual_root.position.y = sin(_motion_time * 7.0) * 0.025 * moving_amount
-		_visual_root.rotation.z = sin(_motion_time * 3.5) * 0.012 * moving_amount
 
 
 func _snap_to_terrain() -> void:

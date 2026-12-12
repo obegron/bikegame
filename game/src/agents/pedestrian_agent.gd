@@ -6,6 +6,10 @@ enum State {
 	EVADE,
 }
 
+var motion_material: ShaderMaterial
+var _phase := 0.0
+var _stride := 0.0
+var _heading := 0.0
 var route: Array[Vector3] = []
 var walk_speed := 1.35
 
@@ -27,6 +31,7 @@ func _ready() -> void:
 	_player = get_tree().get_first_node_in_group("player") as Node3D
 	_terrain = get_tree().get_first_node_in_group("terrain_provider")
 	_snap_to_terrain()
+	_heading = rotation.y
 
 
 func _physics_process(delta: float) -> void:
@@ -52,7 +57,17 @@ func _physics_process(delta: float) -> void:
 			_look_in_direction(away)
 		State.WALK:
 			_walk_route()
+	rotation.y = rotate_toward(rotation.y, _heading, 6.0 * delta)
+	var before := global_position
 	move_and_slide()
+	var travel := global_position - before
+	var distance := Vector2(travel.x, travel.z).length()
+	if motion_material:
+		# Two planted steps per cycle, scaled to the imported character.
+		_phase = fposmod(_phase + distance / (1.06 * 0.87), 1.0)
+		_stride = move_toward(_stride, clampf(distance / delta / maxf(walk_speed, 0.01), 0.0, 1.0), delta * 7.0)
+		motion_material.set_shader_parameter("phase", _phase)
+		motion_material.set_shader_parameter("stride", _stride)
 	_snap_to_terrain()
 
 
@@ -72,7 +87,7 @@ func _walk_route() -> void:
 
 func _look_in_direction(direction: Vector3) -> void:
 	if direction.length_squared() > 0.01:
-		look_at(global_position + direction, Vector3.UP)
+		_heading = atan2(-direction.x, -direction.z)
 
 
 func _snap_to_terrain() -> void:

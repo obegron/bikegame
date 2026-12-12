@@ -56,17 +56,34 @@ func _spawn_traffic_signals() -> void:
 
 
 func _spawn_traffic() -> void:
-	var loop_a: Array[Vector3] = [
-		Vector3(-48.0, 0.52, 48.0),
-		Vector3(-53.0, 0.52, 10.0),
+	# Each loop traces the road centrelines laid out in delivery_city.gd.
+	# Cars drive in the right-hand lane via the agent's lane offset, so the two
+	# loops that share South avenue use opposite lanes instead of meeting
+	# head-on.
+	var old_town_ring: Array[Vector3] = [
+		Vector3(-44.0, 0.52, 48.0),
+		Vector3(-45.0, 0.52, 29.0),
+		Vector3(-55.0, 0.52, 8.0),
+		Vector3(-49.0, 0.52, -14.0),
+		Vector3(-53.0, 0.52, -35.0),
 		Vector3(-48.0, 0.52, -54.0),
+		Vector3(-21.0, 0.52, -58.0),
+		Vector3(8.0, 0.52, -54.0),
+		Vector3(31.0, 0.52, -57.0),
 		Vector3(48.0, 0.52, -54.0),
-		Vector3(53.0, 0.52, 8.0),
-		Vector3(48.0, 0.52, 48.0),
+		Vector3(49.0, 0.52, -37.0),
+		Vector3(49.0, 0.52, -16.0),
+		Vector3(49.0, 0.52, 4.0),
+		Vector3(48.0, 0.52, 27.0),
+		Vector3(44.0, 0.52, 48.0),
+		Vector3(26.0, 0.52, 52.0),
+		Vector3(5.0, 0.52, 49.0),
+		Vector3(-20.0, 0.52, 53.0),
 	]
-	var loop_b: Array[Vector3] = [
+	var garden_hill_loop: Array[Vector3] = [
 		Vector3(58.0, 0.52, 78.0),
 		Vector3(118.0, 0.52, 78.0),
+		Vector3(123.4, 0.52, 72.6),
 		Vector3(129.0, 0.52, 67.0),
 		Vector3(147.0, 0.52, 38.0),
 		Vector3(143.0, 0.52, 2.0),
@@ -74,31 +91,36 @@ func _spawn_traffic() -> void:
 		Vector3(104.0, 0.52, -54.0),
 		Vector3(58.0, 0.52, -54.0),
 	]
-	var loop_c: Array[Vector3] = [
+	var south_boulevard_loop: Array[Vector3] = [
 		Vector3(-122.0, 0.52, 78.0),
+		Vector3(-126.8, 0.52, 83.8),
 		Vector3(-137.0, 0.52, 96.0),
 		Vector3(-128.0, 0.52, 117.0),
-		Vector3(-72.0, 0.52, 124.0),
+		Vector3(-82.0, 0.52, 122.75),
+		Vector3(-64.0, 0.52, 124.0),
 		Vector3(0.0, 0.52, 124.0),
 		Vector3(76.0, 0.52, 119.0),
 		Vector3(124.0, 0.52, 101.0),
+		Vector3(119.9, 0.52, 85.3),
 		Vector3(118.0, 0.52, 78.0),
+		Vector3(0.0, 0.52, 78.0),
 	]
-	for index in 14:
-		var route := loop_a
-		if index >= 6 and index < 11:
-			route = loop_b
-		elif index >= 11:
-			route = loop_c
-		var segment_index := index % route.size()
-		var next_index := (segment_index + 1) % route.size()
-		var progress := 0.18 + float(index % 4) * 0.19
-		var car := _create_car(index)
-		var route_speed := 4.7 if index < 6 else 5.1
-		car.configure(route, next_index, route_speed)
-		car.position = route[segment_index].lerp(route[next_index], progress)
-		add_child(car)
-		_traffic.append(car)
+	var loops: Array = [
+		[old_town_ring, 1.35, 4.2, 5],
+		[garden_hill_loop, 1.75, 5.1, 5],
+		[south_boulevard_loop, 1.75, 5.1, 4],
+	]
+	var car_index := 0
+	for loop_data: Array in loops:
+		var route: Array[Vector3] = loop_data[0]
+		var count := int(loop_data[3])
+		for slot in count:
+			var car := _create_car(car_index)
+			car.configure(route, 0, float(loop_data[2]) + float(slot % 2) * 0.35, float(loop_data[1]))
+			add_child(car)
+			car.place_at_fraction(float(slot) / float(count) + 0.03)
+			_traffic.append(car)
+			car_index += 1
 
 
 func _spawn_pedestrians() -> void:
@@ -276,8 +298,23 @@ func _spawn_birds() -> void:
 # Cached PackedScenes share imported meshes and materials between every agent.
 const VEHICLE_TYPES := ["car", "taxi", "bus", "pickup", "truck"]
 const VEHICLE_LENGTHS := [3.35, 3.35, 4.5, 3.75, 3.9]
+# The exported actors were authored at inconsistent scales: geese stood as
+# tall as the cows, dogs and foxes were two metres long, and pedestrians
+# towered over the rider's 1.6m eye line. These factors bring every species
+# into one believable world scale while keeping the chunky toy proportions.
+const ACTOR_SCALES := {
+	"person_0": 0.87,
+	"person_1": 0.87,
+	"person_2": 0.87,
+	"person_3": 0.87,
+	"dog": 0.52,
+	"fox": 0.48,
+	"goose": 0.5,
+	"pig": 0.82,
+	"cow": 0.8,
+	"horse": 0.86,
+}
 var _actor_scenes: Dictionary = {}
-static var _actor_material: StandardMaterial3D
 
 
 func _add_actor_visual(body: Node3D, asset: String, ground_offset: float) -> void:
@@ -287,15 +324,22 @@ func _add_actor_visual(body: Node3D, asset: String, ground_offset: float) -> voi
 	visual_root.name = "VisualRoot"
 	body.add_child(visual_root)
 	var model: Node3D = _actor_scenes[asset].instantiate()
-	# Explicitly enable glTF's linear vertex palette; some Godot importers
-	# retain COLOR_0 but leave vertex_color_use_as_albedo disabled.
-	if _actor_material == null:
-		_actor_material = StandardMaterial3D.new()
-		_actor_material.vertex_color_use_as_albedo = true
-		_actor_material.roughness = 0.72
+	var actor_scale := float(ACTOR_SCALES.get(asset, 1.0))
 	for mesh_instance in model.find_children("*", "MeshInstance3D", true, false):
-		mesh_instance.material_override = _actor_material
+		if body.has_meta("vehicle_type") or asset.begins_with("person_"):
+			var motion := ShaderMaterial.new()
+			motion.shader = preload("res://assets/shaders/street_motion.gdshader")
+			body.motion_material = motion
+			if body.has_meta("vehicle_type"):
+				motion.set_shader_parameter("axle", 1.55 if asset == "formula" else body.vehicle_length * 0.5 - 0.695)
+			mesh_instance.material_override = motion
+			mesh_instance.extra_cull_margin = 0.45
+		else:
+			body.setup_motion(asset, actor_scale)
+			mesh_instance.material_override = body.motion_material
+			mesh_instance.extra_cull_margin = 0.4
 	model.position.y = -ground_offset
+	model.scale = Vector3.ONE * actor_scale
 	visual_root.add_child(model)
 
 
@@ -312,6 +356,9 @@ func _create_car(index: int) -> CharacterBody3D:
 	var height := 1.9 if kind == 2 or kind == 4 else 1.45
 	_set_actor_collision(body, Vector3(1.96, height, VEHICLE_LENGTHS[kind]), height * 0.5 - 0.52)
 	_add_actor_visual(body, VEHICLE_TYPES[kind], 0.52)
+	if kind == 0:
+		var finishes := [Color("dc7062"), Color("227e88"), Color("6984cc"), Color("b74738")]
+		body.motion_material.set_shader_parameter("paint", finishes[int(index / VEHICLE_TYPES.size()) % finishes.size()])
 	return body
 
 
@@ -322,8 +369,8 @@ func _create_pedestrian(index: int) -> CharacterBody3D:
 	body.collision_layer = 4
 	body.collision_mask = 1
 	var shape := CapsuleShape3D.new()
-	shape.radius = 0.32
-	shape.height = 1.7
+	shape.radius = 0.3
+	shape.height = 1.65
 	var collision := CollisionShape3D.new()
 	collision.shape = shape
 	body.add_child(collision)
@@ -339,7 +386,7 @@ func _create_animal(index: int) -> CharacterBody3D:
 	body.set_meta("species", species)
 	body.collision_layer = 8
 	body.collision_mask = 1
-	_set_actor_collision(body, Vector3(0.6, 0.9, 1.65), 0.0)
+	_set_actor_collision(body, Vector3(0.36, 0.5, 1.0), 0.0)
 	_add_actor_visual(body, species, 0.45)
 	return body
 
@@ -352,10 +399,10 @@ func _create_farm_animal(species: String, index: int) -> CharacterBody3D:
 	body.collision_mask = 1
 	body.set_meta("species", species)
 	var size: Vector3 = {
-		"horse": Vector3(1.0, 2.3, 2.8),
-		"cow": Vector3(1.1, 2.0, 2.8),
-		"pig": Vector3(0.65, 1.1, 1.65),
-		"goose": Vector3(0.55, 1.35, 1.0),
+		"horse": Vector3(0.86, 2.0, 2.4),
+		"cow": Vector3(0.9, 1.65, 2.2),
+		"pig": Vector3(0.55, 0.9, 1.35),
+		"goose": Vector3(0.3, 0.7, 0.5),
 	}[species]
 	_set_actor_collision(body, size, size.y * 0.5)
 	_add_actor_visual(body, species, 0.0)

@@ -1,4 +1,4 @@
-extends CharacterBody3D
+extends "res://src/agents/animal_agent.gd"
 
 var wander_points: Array[Vector3] = []
 var wander_speed := 0.9
@@ -49,9 +49,7 @@ func _physics_process(delta: float) -> void:
 			speed = wander_speed
 
 	velocity = direction.normalized() * speed
-	if direction.length_squared() > 0.01:
-		look_at(global_position + direction, Vector3.UP)
-	move_and_slide()
+	move_animal(delta)
 	_snap_to_terrain()
 
 

@@ -4,15 +4,15 @@ const SETTINGS_PATH := "user://settings.cfg"
 const PAGES := [
 	{
 		"title": "RIDE YOUR WAY",
-		"body": "Pedal with W or your bike. Lean—or use A and D—to steer.\nS brakes, and R safely returns you to the start.",
+		"body": "Pedal with W or your bike. Lean—or use A and D—to steer.\nHold right mouse and move to look around; release to face forward.\nS brakes, and R safely returns you to the start.",
 	},
 	{
 		"title": "DELIVER WITHOUT THE STRESS",
-		"body": "Accept with Space/A, or simply ride into the offered pickup beacon.\nDecline with Q/X. Pickup and drop-off happen automatically.",
+		"body": "Accept with Space/A, or simply ride into the offered pickup beacon.\nDecline with Q/X. The gold arrow points to pickup, mint to drop-off.\nRide within 4 m for an automatic handoff.",
 	},
 	{
 		"title": "SHOWING UP COUNTS",
-		"body": "Money and ratings track the game. Distance and active time track the ride.\nCollisions slow you down, but never fail the delivery.",
+		"body": "Earn $1.50 extra for every three five-star deliveries in a row.\nBeat the estimate and avoid collisions for five stars.\nCollisions slow you down, but never fail the delivery.",
 	},
 ]
 

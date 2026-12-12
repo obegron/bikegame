@@ -14,6 +14,8 @@ var _last_state := ""
 var _head_setback := 5.7
 var _head_inset := 5.1
 var _terrain: Node
+var _nearby_walls: Array[CollisionShape3D] = []
+var _pole_positions: Array[Vector3] = []
 
 
 func configure(at: Vector3, phase_offset: float, head_setback := 5.7) -> void:
@@ -28,6 +30,15 @@ func _ready() -> void:
 	_terrain = get_tree().get_first_node_in_group("terrain_provider")
 	if _terrain != null and _terrain.has_method("ground_height_at"):
 		position.y = _terrain.ground_height_at(position.x, position.z)
+	# Query authored geometry at startup. The physics space has not yet
+	# synchronized and the road clearance map only covers the carriageway.
+	for group in ["obstacle", "house_shape_variant"]:
+		for wall in get_tree().get_nodes_in_group(group):
+			if not wall is StaticBody3D or wall.global_position.distance_to(global_position) > 48.0:
+				continue
+			for child in wall.get_children():
+				if child is CollisionShape3D and child.shape is BoxShape3D and child.shape.size.y > 0.6:
+					_nearby_walls.append(child)
 	_create_materials()
 	_create_signal_head(
 		Vector3(-_head_setback, 0.0, -_head_inset),
@@ -42,12 +53,12 @@ func _ready() -> void:
 	_create_signal_head(
 		Vector3(_head_inset, 0.0, -_head_setback),
 		"z",
-		0.0
+		PI
 	)
 	_create_signal_head(
 		Vector3(-_head_inset, 0.0, _head_setback),
 		"z",
-		PI
+		0.0
 	)
 	_update_lamps()
 
@@ -111,7 +122,8 @@ func _create_materials() -> void:
 		active.albedo_color = color
 		active.emission_enabled = true
 		active.emission = color
-		active.emission_energy_multiplier = 3.0
+		active.emission_energy_multiplier = 0.85
+		active.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		active.roughness = 0.28
 		_active_materials[lamp_name] = active
 
@@ -123,25 +135,46 @@ func _create_materials() -> void:
 
 func _create_signal_head(offset: Vector3, axis: String, rotation_y: float) -> void:
 	offset = _safe_grounded_head_offset(offset)
+	if not offset.is_finite():
+		push_warning("No clear traffic signal site at %s" % global_position)
+		return
+	_pole_positions.append(offset)
 	var pole_mesh := CylinderMesh.new()
-	pole_mesh.top_radius = 0.09
-	pole_mesh.bottom_radius = 0.12
-	pole_mesh.height = 4.3
-	pole_mesh.radial_segments = 8
+	pole_mesh.top_radius = 0.115
+	pole_mesh.bottom_radius = 0.16
+	pole_mesh.height = 4.75
+	pole_mesh.radial_segments = 16
 	var pole := MeshInstance3D.new()
-	pole.position = offset + Vector3.UP * 2.15
+	pole.position = offset + Vector3.UP * 1.925
 	pole.mesh = pole_mesh
 	pole.material_override = _solid_material(Color("253239"))
 	pole.add_to_group("traffic_signal_pole")
 	add_child(pole)
+	# A buried pedestal spans the difference between the sampled terrain
+	# and the triangles under the uphill and downhill sides of the base.
+	for band in [
+		[0.0, 0.68, 0.32, "59656a"],
+		[0.43, 0.3, 0.215, "243541"],
+		[0.60, 0.08, 0.21, "f3bc47"],
+		[3.5, 0.18, 0.18, "243541"],
+	]:
+		var cylinder := CylinderMesh.new()
+		cylinder.radial_segments = 16
+		cylinder.height = band[1]
+		cylinder.top_radius = band[2]
+		cylinder.bottom_radius = band[2] * 1.1
+		var footing := MeshInstance3D.new()
+		footing.mesh = cylinder
+		footing.position = offset + Vector3.UP * float(band[0])
+		footing.material_override = _solid_material(Color(band[3]))
+		add_child(footing)
 
 	var head := Node3D.new()
 	head.position = offset + Vector3.UP * 4.45
 	head.rotation.y = rotation_y
 	add_child(head)
 
-	var housing_mesh := BoxMesh.new()
-	housing_mesh.size = Vector3(0.7, 1.72, 0.4)
+	var housing_mesh := preload("res://src/world/toy_geometry.gd").rounded_box(Vector3(0.74, 1.76, 0.48))
 	var housing := MeshInstance3D.new()
 	housing.mesh = housing_mesh
 	housing.material_override = _solid_material(Color("172126"))
@@ -171,6 +204,7 @@ func _create_signal_head(offset: Vector3, axis: String, rotation_y: float) -> vo
 		var lamp := MeshInstance3D.new()
 		lamp.position = Vector3(0.0, float(lamp_data[1]), -0.24)
 		lamp.mesh = lamp_mesh
+		lamp.scale.z = 0.45
 		head.add_child(lamp)
 		lamps[lamp_name] = lamp
 	_heads.append({"axis": axis, "lamps": lamps})
@@ -179,59 +213,40 @@ func _create_signal_head(offset: Vector3, axis: String, rotation_y: float) -> vo
 func _safe_grounded_head_offset(preferred_offset: Vector3) -> Vector3:
 	if (
 		_terrain == null
-		or not _terrain.has_method("road_surface_clearance_at")
 		or not _terrain.has_method("ground_height_at")
 	):
 		return preferred_offset
-	var preferred_angle := Vector2(
-		preferred_offset.x,
-		preferred_offset.z
-	).angle()
-	var preferred_radius := Vector2(
-		preferred_offset.x,
-		preferred_offset.z
-	).length()
-	for radius_step in 8:
-		var radius := preferred_radius + float(radius_step) * 1.5
-		for angle_step in 17:
-			var signed_step := (
-				0
-				if angle_step == 0
-				else (angle_step + 1) / 2
-				* (1 if angle_step % 2 == 1 else -1)
-			)
-			var angle := preferred_angle + float(signed_step) * PI / 18.0
-			var local_candidate := Vector3(
-				cos(angle) * radius,
-				0.0,
-				sin(angle) * radius
-			)
-			var world_candidate := to_global(local_candidate)
-			if float(_terrain.call(
-				"road_surface_clearance_at",
-				world_candidate
-			)) < 1.25:
-				continue
-			local_candidate.y = (
-				float(_terrain.call(
-					"ground_height_at",
-					world_candidate.x,
-					world_candidate.z
-				))
-				- global_position.y
-			)
-			return local_candidate
-	var fallback := preferred_offset.normalized() * (preferred_radius + 12.0)
-	var fallback_world := to_global(fallback)
-	fallback.y = (
-		float(_terrain.call(
-			"ground_height_at",
-			fallback_world.x,
-			fallback_world.z
-		))
-		- global_position.y
-	)
-	return fallback
+	# Stay near the original approach. Try tighter sidewalk clearances
+	# only if the spacious candidates are all obstructed.
+	var radius := preferred_offset.length()
+	for margin in [1.25, 0.65]:
+		for step in range(-2, 20):
+			for angle_index in 21:
+				var turn := ceilf(angle_index * 0.5) * (1 if angle_index % 2 else -1)
+				var candidate := preferred_offset.rotated(Vector3.UP, deg_to_rad(turn * 4.0))
+				candidate *= (radius + step * 0.6) / radius
+				var world := to_global(candidate)
+				if _terrain.has_method("road_surface_clearance_at") and _terrain.road_surface_clearance_at(world) < margin:
+					continue
+				world.y = _terrain.ground_height_at(world.x, world.z)
+				if not _site_is_open(world):
+					continue
+				return to_local(world)
+	return Vector3.INF
+
+
+func _site_is_open(world: Vector3) -> bool:
+	for placed in _pole_positions:
+		if to_global(placed).distance_to(world) < 1.8:
+			return false
+	for wall in _nearby_walls:
+		var local := wall.to_local(world)
+		var half: Vector3 = wall.shape.size * 0.5
+		if local.y > half.y or local.y + 5.4 < -half.y:
+			continue
+		if absf(local.x) < half.x + 0.85 and absf(local.z) < half.z + 0.85:
+			return false
+	return true
 
 
 func _update_lamps() -> void:

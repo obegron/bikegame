@@ -9,6 +9,7 @@ const ROOF_SHADER: Shader = preload("res://assets/shaders/roof_tiles.gdshader")
 const ROAD_SURFACE_SHADER: Shader = preload("res://assets/shaders/road_surface.gdshader")
 const FOLIAGE_SHADER: Shader = preload("res://assets/shaders/foliage_wind.gdshader")
 const ISLAND_TERRAIN_SHADER: Shader = preload("res://assets/shaders/island_terrain.gdshader")
+const FoliageGeometry = preload("res://src/world/foliage_geometry.gd")
 const FOLIAGE_ASSETS := {
 	"tree_default": preload("res://assets/models/foliage/tree_default.glb"),
 	"tree_oak": preload("res://assets/models/foliage/tree_oak.glb"),
@@ -25,6 +26,14 @@ const FOLIAGE_ASSETS := {
 	"dandelion_seed": preload("res://assets/models/foliage/flower_purpleB.glb"),
 }
 const FOLIAGE_CHUNK_SIZE := 72.0
+# Kenney trees placed at their profile scale were only 4-6m tall, barely half
+# the height of a two-storey house. This lifts every tree to a believable
+# 6-9m street-tree size without touching shrubs, grass, or flowers.
+const TREE_SCALE_BOOST := 1.4
+# Steepest slope the shared road height field may keep between neighbouring
+# road cells. Lane-edge interpolation adds a little on top, so this sits
+# under the audit's 13.5% ride limit.
+const ROAD_SURFACE_MAX_GRADE := 0.105
 const FOLIAGE_PROFILES := {
 	"tree_default": {
 		"scale": Vector2(2.8, 4.0),
@@ -233,6 +242,11 @@ var _road_corridors: Array[Dictionary] = []
 var _bridge_surfaces: Array[Dictionary] = []
 var _road_plan_only := false
 var _obstacle_clearings: Array[Vector3] = []
+# Grown 2D footprints of every building placed so far. Houses consult this
+# before they are built so neighbours keep a visible gap instead of fusing
+# into one block, and never sink into a landmark.
+var _building_parcels: Array[PackedVector2Array] = []
+var _suppress_parcel_registration := false
 var _foliage_transforms := {
 	"tree_default": [],
 	"tree_oak": [],
@@ -435,9 +449,13 @@ func ground_height_at(x: float, z: float) -> float:
 	if not _smooth_road_heights.is_empty():
 		return _height_from_grid(_smooth_road_heights, x, z)
 	var natural_height := _natural_ground_height_at(x, z)
-	# Channels and open sea remain cut through the island; their crossings are
-	# handled by real bridge collision instead of terrain grading.
-	if natural_height < WATER_LEVEL - 0.12 or _road_corridors.is_empty():
+	# Channels remain cut through the island; their crossings are handled by
+	# real bridge collision instead of terrain grading. Open sea under a coast
+	# road is graded up into a low embankment so the lane edge never drops
+	# into the water.
+	if _road_corridors.is_empty():
+		return natural_height
+	if natural_height < WATER_LEVEL - 0.12 and _is_cut_channel(x, z):
 		return natural_height
 
 	var point := Vector2(x, z)
@@ -501,7 +519,7 @@ func travel_surface_height_at(x: float, z: float) -> float:
 		# their center line, so traffic remains visibly on the bridge.
 		var bridge_height := (
 			lerpf(float(bridge.from_height), float(bridge.to_height), weight)
-			+ sin(weight * PI) * float(bridge.arch_height)
+			+ _bridge_arch(weight) * float(bridge.arch_height)
 			+ 0.03
 		)
 		surface_height = maxf(surface_height, bridge_height)
@@ -590,17 +608,39 @@ func _coastal_height(x: float, z: float, inland_height: float) -> float:
 	) * 0.075
 	var coast_metric := pow(normalized.x, 3.0) + pow(normalized.y, 3.0) + coast_noise
 	var inward_distance := (1.0 - coast_metric) * 56.0
-	if _coast_is_beach(x, z):
-		var beach_blend := smoothstep(-9.0, 24.0, inward_distance)
-		var beach_land := maxf(inland_height * 0.58, 0.16)
-		return lerpf(WATER_LEVEL - 4.4, beach_land, beach_blend)
+	var beach_blend := smoothstep(-9.0, 24.0, inward_distance)
+	var beach_land := maxf(inland_height * 0.58, 0.16)
+	var beach_height := lerpf(WATER_LEVEL - 4.4, beach_land, beach_blend)
 
 	var cliff_blend := smoothstep(-1.5, 7.0, inward_distance)
 	var cliff_lift := (
 		1.0 - smoothstep(7.0, 25.0, inward_distance)
 	) * 2.8
 	var cliff_top := maxf(inland_height, 0.7) + cliff_lift
-	return lerpf(WATER_LEVEL - 7.5, cliff_top, cliff_blend)
+	var cliff_height := lerpf(WATER_LEVEL - 7.5, cliff_top, cliff_blend)
+	# Beaches and headlands used to switch on a hard boolean edge, leaving a
+	# two-metre step across the coast roads wherever a bay ended.
+	return lerpf(cliff_height, beach_height, _coast_beach_weight(x, z))
+
+
+func _coast_beach_weight(x: float, z: float) -> float:
+	const FADE := 14.0
+	var south := (
+		smoothstep(118.0 - FADE, 118.0, z)
+		* smoothstep(-142.0 - FADE, -142.0, x)
+		* (1.0 - smoothstep(104.0, 104.0 + FADE, x))
+	)
+	var west := (
+		(1.0 - smoothstep(-178.0, -178.0 + FADE, x))
+		* smoothstep(-84.0 - FADE, -84.0, z)
+		* (1.0 - smoothstep(92.0, 92.0 + FADE, z))
+	)
+	var north := (
+		(1.0 - smoothstep(-178.0, -178.0 + FADE, z))
+		* smoothstep(-78.0 - FADE, -78.0, x)
+		* (1.0 - smoothstep(62.0, 62.0 + FADE, x))
+	)
+	return clampf(maxf(south, maxf(west, north)), 0.0, 1.0)
 
 
 func _coast_is_beach(x: float, z: float) -> bool:
@@ -737,6 +777,13 @@ func _terrain_normal(x: float, z: float) -> Vector3:
 	return Vector3(left - right, sample * 2.0, north - south).normalized()
 
 
+func _is_cut_channel(x: float, z: float) -> bool:
+	return (
+		(absf(x + 73.0) < 7.2 and z > -105.0 and z < 178.0)
+		or absf(z + 105.0) < 8.5
+	)
+
+
 func _terrain_height_without_channels(x: float, z: float) -> float:
 	# Normals at water edges stay gentle instead of inheriting the channel wall.
 	if absf(x + 73.0) < 6.2 and z > -105.0 and z < 135.0:
@@ -783,13 +830,13 @@ func _make_city_roads() -> void:
 		"West lower connector",
 		Vector3(-122.0, 0.0, -54.0),
 		Vector3(-82.0, 0.0, -54.0),
-		9.0
+		10.0
 	)
 	_make_modern_road(
 		"West market connector",
 		Vector3(-132.0, 0.0, 18.0),
 		Vector3(-82.0, 0.0, 18.0),
-		9.0
+		10.0
 	)
 
 	var south_curve_west: Array[Vector3] = [
@@ -837,24 +884,36 @@ func _make_city_roads() -> void:
 		4.2
 	)
 
+	# The promenade and its two coastal continuations are one street. Drawing
+	# them as three separate ribbons left a grass wedge on the outside of each
+	# elbow where the square-cut ends met; one filleted path mitres cleanly.
+	# A 9m-radius arc at each end turns the promenade tangentially onto its
+	# coast bridge instead of kinking at the abutment.
 	var north_bank_road: Array[Vector3] = [
+		Vector3(-179.55, 0.0, -117.43),
+		Vector3(-179.0, 0.0, -118.77),
+		Vector3(-178.24, 0.0, -120.01),
+		Vector3(-177.29, 0.0, -121.11),
+		Vector3(-176.18, 0.0, -122.04),
+		Vector3(-174.93, 0.0, -122.79),
 		Vector3(-150.0, 0.0, -132.0),
 		Vector3(-90.0, 0.0, -138.0),
 		Vector3(-28.0, 0.0, -132.0),
 		Vector3(38.0, 0.0, -136.0),
 		Vector3(98.0, 0.0, -130.0),
 		Vector3(150.0, 0.0, -121.0),
+		Vector3(168.89, 0.0, -123.64),
+		Vector3(171.37, 0.0, -123.59),
+		Vector3(173.75, 0.0, -122.87),
+		Vector3(175.84, 0.0, -121.53),
+		Vector3(177.48, 0.0, -119.67),
+		Vector3(178.55, 0.0, -117.43),
 	]
 	_make_modern_path("North bank promenade", north_bank_road, 9.0)
 
 	# The promenade used to terminate abruptly at both ends. These coastal
 	# sections complete one continuous island circuit by joining it to the
 	# existing south boulevard on both sides.
-	var west_coastal_road: Array[Vector3] = [
-		Vector3(-150.0, 0.0, -132.0),
-		Vector3(-180.0, 0.0, -116.0),
-	]
-	_make_modern_path("West coast cycle road", west_coastal_road, 8.0)
 	var west_coastal_road_south: Array[Vector3] = [
 		Vector3(-187.0, 0.0, -94.0),
 		Vector3(-182.0, 0.0, -68.0),
@@ -864,11 +923,6 @@ func _make_city_roads() -> void:
 		Vector3(-128.0, 0.0, 117.0),
 	]
 	_make_modern_path("West coast cycle road south", west_coastal_road_south, 8.0)
-	var east_coastal_road: Array[Vector3] = [
-		Vector3(150.0, 0.0, -121.0),
-		Vector3(179.0, 0.0, -116.0),
-	]
-	_make_modern_path("East coast cycle road", east_coastal_road, 8.0)
 	_make_modern_path(
 		"East coast bridge continuation",
 		[
@@ -900,8 +954,9 @@ func _make_city_roads() -> void:
 		"East quay coastal link",
 		[
 			Vector3(152.0, 0.0, -82.0),
-			Vector3(170.0, 0.0, -80.0),
-			Vector3(184.8, 0.0, -64.5),
+			Vector3(163.0, 0.0, -78.0),
+			Vector3(173.0, 0.0, -62.0),
+			Vector3(181.0, 0.0, -58.0),
 			Vector3(191.0, 0.0, -58.0),
 		],
 		8.0
@@ -991,21 +1046,22 @@ func _make_city_roads() -> void:
 	], 6.0)
 
 	_make_modern_road("Grand bridge south approach", Vector3(0.0, 0.0, -94.0), Vector3(0.0, 0.0, -82.0), 10.0)
-	_make_modern_road(
+	# Each north approach leaves its bridge straight for a few metres before
+	# turning, so the bend never cuts across the parapet ends.
+	_make_modern_path(
 		"Grand bridge north approach",
-		Vector3(0.0, 0.0, -116.0),
-		Vector3(-28.0, 0.0, -132.0),
-		10.0,
-		0.0,
-		9.5
+		[
+			Vector3(0.0, 0.0, -116.0),
+			Vector3(0.0, 0.0, -121.0),
+			Vector3(-28.0, 0.0, -132.0),
+		],
+		10.0
 	)
 	_make_modern_road("East bridge south approach", Vector3(92.0, 0.0, -94.0), Vector3(92.0, 0.0, -82.0), 9.0)
 	_make_modern_road(
 		"East bridge north approach",
 		Vector3(92.0, 0.0, -116.0),
 		Vector3(98.0, 0.0, -130.0),
-		9.0,
-		0.0,
 		9.0
 	)
 	_make_modern_road(
@@ -1014,18 +1070,24 @@ func _make_city_roads() -> void:
 		Vector3(58.0, 0.0, -82.0),
 		9.0
 	)
-	_make_modern_road(
+	_make_modern_path(
 		"Garden bridge north approach",
-		Vector3(58.0, 0.0, -116.0),
-		Vector3(70.0, 0.0, -133.0),
-		9.0,
-		0.0,
+		[
+			Vector3(58.0, 0.0, -116.0),
+			Vector3(58.0, 0.0, -121.0),
+			Vector3(70.0, 0.0, -133.0),
+		],
 		9.0
 	)
 	_make_modern_road("East hill link", Vector3(48.0, 0.0, -54.0), Vector3(104.0, 0.0, -54.0), 9.0)
 	_make_road_junctions()
 	if not _road_plan_only:
 		_make_old_town_junction_paving()
+		# Round off the shared farm lane and the short west-bank spur.
+		for end in [Vector3(-108, 0, 57), Vector3(-122, 0, -54)]:
+			var radius := 2.1 if end.x == -108 else 4.5
+			_make_terrain_disc("Lane end sidewalk", end, radius + 1.5, SIDEWALK, WALK_Y)
+			_make_terrain_disc("Lane end", end, radius, ASPHALT, ROAD_Y)
 
 
 func _make_old_town() -> void:
@@ -1090,7 +1152,7 @@ func _make_old_town() -> void:
 		var south_at := Vector3(
 			south_x[index] + (-1.5 if index == 3 else 3.0),
 			0.0,
-			34.0 + (-2.5 if index == 4 else 0.0)
+			34.0 + (-2.5 if index == 4 else -1.2)
 		)
 		_make_heritage_house(
 			"South guild house %02d" % index,
@@ -1122,9 +1184,9 @@ func _make_old_town() -> void:
 		_make_heritage_house(
 			"Close house %d" % house_index,
 			data[0],
-			9.8,
+			8.4,
 			7.5 + float(house_index % 2),
-			9.0,
+			7.8,
 			HERITAGE_PALETTE[house_index % HERITAGE_PALETTE.size()],
 			data[1]
 		)
@@ -1148,12 +1210,12 @@ func _make_old_town() -> void:
 		],
 		[
 			"Apothecary corner",
-			Vector3(39.0, 0.0, -20.0),
-			7.0,
+			Vector3(40.5, 0.0, -21.0),
+			6.6,
 			8.4,
-			7.8,
+			6.6,
 			Color("a8b99a"),
-			-PI * 0.5 + 0.12,
+			0.12,
 		],
 		[
 			"Coopers cottage",
@@ -1349,6 +1411,18 @@ func _make_pointed_window(
 	window.material_override = window_material
 	window.add_to_group("gothic_window")
 	add_child(window)
+	# Pale carved surround, like the stone frames on every house window, so
+	# the church does not read as dark cut-outs in a flat slab.
+	var surround := MeshInstance3D.new()
+	surround.name = node_name + " stone surround"
+	surround.mesh = mesh
+	surround.scale = Vector3(1.24, 1.14, 1.0)
+	surround.position = at + Basis(Vector3.UP, rotation_y) * Vector3(0.0, 0.0, -0.035)
+	surround.rotation.y = rotation_y
+	var surround_material := _material(Color("e4dac6"))
+	surround_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	surround.material_override = surround_material
+	add_child(surround)
 
 
 func _make_town_hall() -> void:
@@ -1370,6 +1444,7 @@ func _make_town_hall() -> void:
 		_stone_material(DARK_STONE)
 	)
 	hall_foundation.add_to_group("terrain_sealed_foundation")
+	hall_foundation.set_meta("building_owner", "Old town hall")
 	hall_foundation.set_meta("foundation_bottom", hall_foundation_bottom)
 	hall_foundation.set_meta("sampled_ground_minimum", hall_heights.x)
 	_make_box(
@@ -1765,37 +1840,41 @@ func _add_visual_mesh(
 
 
 func _make_medieval_gate() -> void:
-	var gate_ground := ground_height_at(0.0, 47.0)
-	for x in [-8.5, 8.5]:
+	# The gatehouse stands just inside the South old wall lane. Placed on the
+	# wall line itself, both towers blocked that lane and the Gate street.
+	const GATE_Z := 43.2
+	const TOWER_DEPTH := 4.0
+	var gate_ground := ground_height_at(0.0, GATE_Z)
+	for x in [-8.0, 8.0]:
 		_make_box(
 			"South gate tower",
-			Vector3(x, gate_ground + 5.5, 47.0),
-			Vector3(6.0, 11.0, 7.0),
+			Vector3(x, gate_ground + 5.5, GATE_Z),
+			Vector3(5.0, 11.0, TOWER_DEPTH),
 			DARK_STONE,
 			true,
 			_stone_material(DARK_STONE)
 		)
 		var roof_mesh := CylinderMesh.new()
-		roof_mesh.top_radius = 2.4
-		roof_mesh.bottom_radius = 3.5
+		roof_mesh.top_radius = 2.0
+		roof_mesh.bottom_radius = 3.1
 		roof_mesh.height = 2.5
 		roof_mesh.radial_segments = 12
 		var roof := MeshInstance3D.new()
-		roof.position = Vector3(x, gate_ground + 12.0, 47.0)
+		roof.position = Vector3(x, gate_ground + 12.0, GATE_Z)
 		roof.mesh = roof_mesh
 		roof.material_override = _roof_material(SLATE)
 		add_child(roof)
 		for window_y in [4.0, 7.0]:
 			_make_visual_box(
 				"Gate tower window",
-				Vector3(x, gate_ground + window_y, 50.53),
+				Vector3(x, gate_ground + window_y, GATE_Z + TOWER_DEPTH * 0.5 + 0.03),
 				Vector3(1.0, 1.25, 0.1),
 				Color("40535b")
 			)
 	_make_box(
 		"South gate arch",
-		Vector3(0.0, gate_ground + 9.2, 47.0),
-		Vector3(9.0, 2.2, 3.0),
+		Vector3(0.0, gate_ground + 9.2, GATE_Z),
+		Vector3(11.0, 2.2, 3.0),
 		DARK_STONE,
 		true,
 		_stone_material(DARK_STONE)
@@ -1812,14 +1891,17 @@ func _make_south_quarter() -> void:
 		Color("f9d88d"),
 		PI
 	)
-	var row_x := [-50.0, -40.0, -30.0, -20.0, -12.0, 12.0, 20.0, 30.0, 40.0, 50.0]
+	# Keep a visible breathing line between each address. The former +/-12m
+	# parcels overlapped their neighbours by 1.5m and read as accidental fused
+	# blocks from rider height.
+	var row_x := [-50.0, -40.0, -30.0, -20.0, -10.5, 10.5, 20.0, 30.0, 40.0, 50.0]
 	for index in row_x.size():
 		if index == row_x.size() - 1:
 			continue
 		_make_heritage_house(
 			"South avenue terrace %02d" % index,
 			Vector3(row_x[index], 0.0, 65.0),
-			9.5,
+			6.4,
 			6.3 + float(index % 3) * 0.9,
 			10.0,
 			HERITAGE_PALETTE[(index + 2) % HERITAGE_PALETTE.size()],
@@ -1831,7 +1913,7 @@ func _make_south_quarter() -> void:
 		_make_heritage_house(
 			"Southern terrace %02d" % index,
 			Vector3(row_x[index], 0.0, 89.0),
-			9.5,
+			6.4,
 			5.8 + float(index % 2) * 0.8,
 			9.0,
 			HERITAGE_PALETTE[(index + 5) % HERITAGE_PALETTE.size()],
@@ -1845,9 +1927,9 @@ func _make_east_quarter() -> void:
 		_make_heritage_house(
 			"Garden district villa %02d" % index,
 			Vector3(74.0, 0.0, garden_villa_z[index]),
-			12.0,
+			10.4,
 			6.0 + float(index % 2) * 1.2,
-			14.0,
+			12.0,
 			HERITAGE_PALETTE[(index + 1) % HERITAGE_PALETTE.size()],
 			PI * 0.5
 		)
@@ -2096,7 +2178,7 @@ func _make_north_bank() -> void:
 		_make_heritage_house(
 			"North bank terrace %02d" % index,
 			Vector3(north_row_x[index], 0.0, -149.0),
-			12.5,
+			10.2,
 			6.2 + float(index % 3) * 0.9,
 			10.0,
 			HERITAGE_PALETTE[(index + 2) % HERITAGE_PALETTE.size()],
@@ -2186,7 +2268,7 @@ func _make_orchard_outskirts() -> void:
 func _make_meadowcroft_farm() -> void:
 	_make_heritage_house(
 		"Meadowcroft farmhouse",
-		Vector3(-95.0, 0.0, 66.0),
+		Vector3(-98.0, 0.0, 66.0),
 		12.5,
 		6.4,
 		9.5,
@@ -3263,73 +3345,86 @@ func _update_distant_boats() -> void:
 		)
 
 
-func _make_bridges_and_quays() -> void:
-	_make_arched_bridge(
-		"South canal cycle bridge",
-		Vector3(-82.0, 0.0, 122.75),
-		Vector3(-64.0, 0.0, 124.0),
-		9.0,
-		STONE.lightened(0.04),
-		0.62
-	)
+## Every bridge as [name, from, to, carriageway width, colour, arch height].
+## Shared by the terrain pass, which fills hollows at the abutments, and by
+## the bridge builder.
+func _bridge_specs() -> Array:
+	var specs: Array = [
+		["South canal cycle bridge", Vector3(-82.0, 0.0, 122.75), Vector3(-64.0, 0.0, 124.0), 9.0, STONE.lightened(0.04), 0.62],
+	]
 	for crossing_z: float in [-82.0, -54.0, 18.0, 78.0]:
-		_make_arched_bridge(
-			"Arched canal bridge",
-			Vector3(-82.0, 0.0, crossing_z),
-			Vector3(-64.0, 0.0, crossing_z),
-			10.0,
-			STONE,
-			0.72
-		)
+		specs.append(["Arched canal bridge", Vector3(-82.0, 0.0, crossing_z), Vector3(-64.0, 0.0, crossing_z), 10.0, STONE, 0.72])
+	specs.append_array([
+		["Grand river bridge", Vector3(0.0, 0.0, -94.0), Vector3(0.0, 0.0, -116.0), 10.0, STONE.lightened(0.05), 1.0],
+		["East river bridge", Vector3(92.0, 0.0, -94.0), Vector3(92.0, 0.0, -116.0), 9.0, STONE, 0.85],
+		["Garden river bridge", Vector3(58.0, 0.0, -94.0), Vector3(58.0, 0.0, -116.0), 9.0, STONE.lightened(0.025), 0.9],
+		["West coast river bridge", Vector3(-180.0, 0.0, -116.0), Vector3(-187.0, 0.0, -94.0), 8.0, DARK_STONE.lightened(0.08), 0.3],
+		["East coast river bridge", Vector3(179.0, 0.0, -116.0), Vector3(186.0, 0.0, -94.0), 8.0, DARK_STONE.lightened(0.08), 0.3],
+	])
+	return specs
 
-	_make_arched_bridge(
-		"Grand river bridge",
-		Vector3(0.0, 0.0, -94.0),
-		Vector3(0.0, 0.0, -116.0),
-		10.0,
-		STONE.lightened(0.05),
-		1.0
-	)
-	_make_arched_bridge(
-		"East river bridge",
-		Vector3(92.0, 0.0, -94.0),
-		Vector3(92.0, 0.0, -116.0),
-		9.0,
-		STONE,
-		0.85
-	)
-	_make_arched_bridge(
-		"Garden river bridge",
-		Vector3(58.0, 0.0, -94.0),
-		Vector3(58.0, 0.0, -116.0),
-		9.0,
-		STONE.lightened(0.025),
-		0.9
-	)
-	_make_arched_bridge(
-		"West coast river bridge",
-		Vector3(-180.0, 0.0, -116.0),
-		Vector3(-187.0, 0.0, -94.0),
-		8.0,
-		DARK_STONE.lightened(0.08),
-		0.72
-	)
-	_make_arched_bridge(
-		"East coast river bridge",
-		Vector3(179.0, 0.0, -116.0),
-		Vector3(186.0, 0.0, -94.0),
-		8.0,
-		DARK_STONE.lightened(0.08),
-		0.72
-	)
+
+## Raises (never lowers) the road height field just beyond each bridge end so
+## the approach rises or falls in a straight line from the bridge's level to
+## the road ahead. Where a bank sat in a hollow between a high far abutment
+## and a climbing road, the rider used to dip into it at the bridge foot.
+func _fill_bridge_approach_hollows(heights: PackedFloat32Array) -> void:
+	const REACH := 10.0
+	for spec: Array in _bridge_specs():
+		var ends: Array[Vector3] = [spec[1], spec[2]]
+		var axis := Vector3(ends[1].x - ends[0].x, 0.0, ends[1].z - ends[0].z).normalized()
+		var half_width := (float(spec[3]) + 3.0) * 0.5 + 4.0
+		for end_index in 2:
+			var end_point: Vector3 = ends[end_index] + (axis * -1.5 if end_index == 0 else axis * 1.5)
+			var outward := -axis if end_index == 0 else axis
+			var far_bank: Vector3 = ends[1 - end_index]
+			var ahead := end_point + outward * REACH
+			var level := maxf(
+				_height_from_grid(heights, end_point.x, end_point.z),
+				minf(
+					_height_from_grid(heights, far_bank.x, far_bank.z),
+					_height_from_grid(heights, ahead.x, ahead.z)
+				)
+			)
+			var road_ahead := _height_from_grid(heights, ahead.x, ahead.z)
+			var end_height := _height_from_grid(heights, end_point.x, end_point.z)
+			# Only a bank lower than both the far abutment and the road ahead
+			# is a hollow; anywhere else the existing grade is already right.
+			if end_height > minf(
+				_height_from_grid(heights, far_bank.x, far_bank.z), road_ahead
+			) - 0.1:
+				continue
+			var side := Vector3(-outward.z, 0.0, outward.x)
+			for iz in TERRAIN_DEPTH:
+				var z := TERRAIN_MIN_Z + iz * TERRAIN_CELL_SIZE
+				if absf(z - end_point.z) > REACH + half_width:
+					continue
+				for ix in TERRAIN_WIDTH:
+					var x := TERRAIN_MIN_X + ix * TERRAIN_CELL_SIZE
+					var offset := Vector3(x - end_point.x, 0.0, z - end_point.z)
+					var along := offset.dot(outward)
+					var across := absf(offset.dot(side))
+					if along < -2.5 or along > REACH or across > half_width:
+						continue
+					var index := iz * TERRAIN_WIDTH + ix
+					# Bank-lip cells under the deck's end are filled too, so the
+					# terrain does not interpolate a dip at the abutment edge.
+					var target := lerpf(level, road_ahead, clampf(along / REACH, 0.0, 1.0))
+					var edge_fade := 1.0 - smoothstep(half_width - 3.5, half_width, across)
+					heights[index] = maxf(heights[index], lerpf(heights[index], target, edge_fade))
+
+
+func _make_bridges_and_quays() -> void:
+	for spec: Array in _bridge_specs():
+		_make_arched_bridge(spec[0], spec[1], spec[2], float(spec[3]), spec[4], float(spec[5]))
 
 	var open_crossings: Array[Vector2] = [
-		Vector2(-105.0, -87.0),
-		Vector2(-77.0, -59.0),
-		Vector2(-49.0, 13.0),
-		Vector2(23.0, 73.0),
-		Vector2(83.0, 115.5),
-		Vector2(130.5, 135.0),
+		Vector2(-105.0, -89.2),
+		Vector2(-74.8, -61.2),
+		Vector2(-46.8, 11.2),
+		Vector2(24.8, 71.2),
+		Vector2(84.8, 115.8),
+		Vector2(131.2, 135.0),
 	]
 	for segment: Vector2 in open_crossings:
 		var center_z: float = (segment.x + segment.y) * 0.5
@@ -3344,10 +3439,10 @@ func _make_bridges_and_quays() -> void:
 			)
 
 	var river_wall_sections: Array[Vector2] = [
-		Vector2(-170.0, -6.0),
-		Vector2(6.0, 52.5),
-		Vector2(63.5, 86.5),
-		Vector2(97.5, 170.0),
+		Vector2(-170.0, -7.4),
+		Vector2(7.4, 51.2),
+		Vector2(64.8, 85.2),
+		Vector2(98.8, 170.0),
 	]
 	for section: Vector2 in river_wall_sections:
 		var center_x := (section.x + section.y) * 0.5
@@ -3370,20 +3465,32 @@ func _make_arched_bridge(
 	color: Color,
 	arch_height: float
 ) -> void:
-	_register_road_corridor(from, to, width + 1.0, width)
+	# The deck carries the full street profile (sidewalks, cycle tracks,
+	# carriageway) so an approach road continues across without its sidewalks
+	# or lanes stopping at the abutment.
+	var deck_width := width + 3.0
+	_register_road_corridor(from, to, deck_width, width)
 	var horizontal_direction := Vector3(to.x - from.x, 0.0, to.z - from.z).normalized()
 	var side := Vector3(-horizontal_direction.z, 0.0, horizontal_direction.x)
 	var segments := 12
-	var from_ground := ground_height_at(from.x, from.z)
-	var to_ground := ground_height_at(to.x, to.z)
+	# The authored endpoints sit on the bank lip, where the carved channel has
+	# already started to fall away. Landing the deck there left a sudden dip at
+	# every abutment. Reach back onto the level approach road instead and take
+	# the end heights from it.
+	from -= horizontal_direction * 1.5
+	to += horizontal_direction * 1.5
+	var from_ground := _bridge_landing_height(from, -horizontal_direction)
+	var to_ground := _bridge_landing_height(to, horizontal_direction)
 	_bridge_surfaces.append({
 		"from": Vector2(from.x, from.z),
 		"to": Vector2(to.x, to.z),
-		"width": width,
+		"width": deck_width,
 		"from_height": from_ground,
 		"to_height": to_ground,
 		"arch_height": arch_height,
 	})
+	# Physics uses short boxes; the visible deck is one continuous swept mesh
+	# so the segment joints never show as seams or steps.
 	for index in segments:
 		var start_weight := float(index) / float(segments)
 		var end_weight := float(index + 1) / float(segments)
@@ -3393,44 +3500,329 @@ func _make_arched_bridge(
 		# onto the slope without encountering a vertical curb.
 		start.y = (
 			lerpf(from_ground, to_ground, start_weight)
-			+ sin(start_weight * PI) * arch_height
+			+ _bridge_arch(start_weight) * arch_height
 			- 0.08
 		)
 		end.y = (
 			lerpf(from_ground, to_ground, end_weight)
-			+ sin(end_weight * PI) * arch_height
+			+ _bridge_arch(end_weight) * arch_height
 			- 0.08
 		)
-		_make_ridable_surface_segment(
-			node_name,
-			start,
-			end,
-			width,
-			0.22,
-			color,
-			false
+		var deck := _make_ridable_surface_segment(
+			node_name, start, end, deck_width, 0.22, color, false
 		)
-
+		deck.get_child(1).visible = false
+		# Parapets stop at the bank so they never cut across an approach road
+		# that turns away right at the abutment.
+		var span_trim := 1.5 / maxf(from.distance_to(to), 0.1)
+		if end_weight <= span_trim + 0.001 or start_weight >= 1.0 - span_trim - 0.001:
+			continue
 		for lane_side: float in [-1.0, 1.0]:
-			var lane_offset: Vector3 = side * lane_side * (width * 0.5 - 1.0)
-			_make_visual_surface_segment(
-				node_name + " cycle track",
-				start + lane_offset + Vector3.UP * 0.13,
-				end + lane_offset + Vector3.UP * 0.13,
-				1.55,
-				0.035,
-				CYCLE_RED
-			)
-			var parapet_offset: Vector3 = side * lane_side * (width * 0.5 + 0.16)
-			_make_ridable_surface_segment(
+			var parapet_offset: Vector3 = side * lane_side * (deck_width * 0.5 + 0.2)
+			var parapet := _make_ridable_surface_segment(
 				node_name + " parapet",
 				start + parapet_offset + Vector3.UP * 0.48,
 				end + parapet_offset + Vector3.UP * 0.48,
-				0.35,
+				0.4,
 				0.72,
 				DARK_STONE,
 				true
 			)
+			parapet.get_child(1).visible = false
+	_make_bridge_visual(
+		node_name, from, to, from_ground, to_ground, width, arch_height, color
+	)
+
+
+## Normalised bridge crown profile. sin² peaks at the same height as the old
+## sin arch but leaves both abutments level, so riders roll onto the deck
+## without a sag where the arch meets the road.
+func _bridge_arch(weight: float) -> float:
+	var arch := sin(clampf(weight, 0.0, 1.0) * PI)
+	return arch * arch
+
+
+## Height at which a bridge deck should meet its approach. The road beyond the
+## abutment may keep climbing (cliff-top coast roads), so look a few metres
+## ahead and land high enough that the approach never exceeds ~8%.
+func _bridge_landing_height(end: Vector3, outward: Vector3) -> float:
+	var landing := ground_height_at(end.x, end.z)
+	for step in range(1, 9):
+		var distance := float(step) * 0.75
+		var probe := end + outward * distance
+		landing = maxf(landing, ground_height_at(probe.x, probe.z) - distance * 0.08)
+	return landing
+
+
+func _make_bridge_visual(
+	node_name: String,
+	from: Vector3,
+	to: Vector3,
+	from_ground: float,
+	to_ground: float,
+	width: float,
+	arch_height: float,
+	color: Color
+) -> void:
+	var direction := Vector3(to.x - from.x, 0.0, to.z - from.z).normalized()
+	var side := Vector3(-direction.z, 0.0, direction.x)
+	var half_deck := (width + 3.0) * 0.5
+	var samples := 28
+	var tops := PackedVector3Array()
+	var weights := PackedFloat32Array()
+	var trim_samples := clampi(
+		int(round(1.5 / maxf(Vector2(to.x - from.x, to.z - from.z).length(), 0.1) * float(samples))),
+		0,
+		samples / 3
+	)
+	for index in samples + 1:
+		var weight := float(index) / float(samples)
+		var point := from.lerp(to, weight)
+		point.y = (
+			lerpf(from_ground, to_ground, weight)
+			+ _bridge_arch(weight) * arch_height
+			+ 0.035
+		)
+		tops.append(point)
+		weights.append(weight)
+	var length := Vector2(to.x - from.x, to.z - from.z).length()
+
+	var root := Node3D.new()
+	root.name = node_name + " deck"
+	root.add_to_group("continuous_bridge_deck")
+	add_child(root)
+	var lane_offset := width * 0.5 - 1.05
+	# Lateral strips: [left edge, right edge, lift, colour].
+	var strips: Array = [
+		[-half_deck, -width * 0.5, 0.12, SIDEWALK],
+		[width * 0.5, half_deck, 0.12, SIDEWALK],
+		[-width * 0.5, width * 0.5, 0.07, ASPHALT],
+		[-lane_offset - 0.825, -lane_offset + 0.825, 0.085, CYCLE_RED],
+		[lane_offset - 0.825, lane_offset + 0.825, 0.085, CYCLE_RED],
+		[-width * 0.5 + TRACK_INSET - 0.10, -width * 0.5 + TRACK_INSET, 0.09, MARKING],
+		[width * 0.5 - TRACK_INSET, width * 0.5 - TRACK_INSET + 0.10, 0.09, MARKING],
+		[-0.075, 0.075, 0.09, MARKING],
+	]
+	for strip: Array in strips:
+		root.add_child(_bridge_strip_mesh(
+			tops, side, float(strip[0]), float(strip[1]), float(strip[2]), strip[3], length
+		))
+
+	# Stone body: kerb faces, spandrel walls following an arch soffit, the
+	# soffit itself, and continuous parapets.
+	var stone := _stone_material(color)
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	for index in samples:
+		var a := tops[index]
+		var b := tops[index + 1]
+		var arch_a := _bridge_soffit_height(weights[index], from_ground, to_ground, arch_height)
+		var arch_b := _bridge_soffit_height(weights[index + 1], from_ground, to_ground, arch_height)
+		var has_parapet := index >= trim_samples and index < samples - trim_samples
+		var wall_top := 0.86 if has_parapet else 0.12
+		for lane_side: float in [-1.0, 1.0]:
+			var outward := side * lane_side
+			var outer := half_deck + 0.4
+			var wall_a := a + outward * outer
+			var wall_b := b + outward * outer
+			# Spandrel wall from parapet top down to the arch line.
+			_append_quad(
+				vertices, normals, uvs,
+				Vector3(wall_a.x, arch_a, wall_a.z),
+				Vector3(wall_b.x, arch_b, wall_b.z),
+				wall_b + Vector3.UP * wall_top,
+				wall_a + Vector3.UP * wall_top,
+				outward,
+				lane_side < 0.0
+			)
+			if not has_parapet:
+				var edge_a := a + outward * half_deck
+				var edge_b := b + outward * half_deck
+				_append_quad(
+					vertices, normals, uvs,
+					edge_a + Vector3.UP * wall_top,
+					edge_b + Vector3.UP * wall_top,
+					wall_b + Vector3.UP * wall_top,
+					wall_a + Vector3.UP * wall_top,
+					Vector3.UP,
+					false
+				)
+				continue
+			# Parapet inner face and cap.
+			var inner_a := a + outward * half_deck
+			var inner_b := b + outward * half_deck
+			_append_quad(
+				vertices, normals, uvs,
+				inner_a + Vector3.UP * 0.06,
+				inner_b + Vector3.UP * 0.06,
+				inner_b + Vector3.UP * 0.86,
+				inner_a + Vector3.UP * 0.86,
+				-outward,
+				lane_side > 0.0
+			)
+			_append_quad(
+				vertices, normals, uvs,
+				inner_a + Vector3.UP * 0.86,
+				inner_b + Vector3.UP * 0.86,
+				wall_b + Vector3.UP * 0.86,
+				wall_a + Vector3.UP * 0.86,
+				Vector3.UP,
+				lane_side > 0.0
+			)
+		# Arch soffit seen from the water.
+		var left_a := a - side * (half_deck + 0.4)
+		var right_a := a + side * (half_deck + 0.4)
+		var left_b := b - side * (half_deck + 0.4)
+		var right_b := b + side * (half_deck + 0.4)
+		_append_quad(
+			vertices, normals, uvs,
+			Vector3(left_a.x, arch_a, left_a.z),
+			Vector3(right_a.x, arch_a, right_a.z),
+			Vector3(right_b.x, arch_b, right_b.z),
+			Vector3(left_b.x, arch_b, left_b.z),
+			Vector3.DOWN,
+			false
+		)
+	# Close the parapet ends so they read as solid stone piers.
+	for end_index: int in [trim_samples, samples - trim_samples]:
+		var top := tops[end_index]
+		var facing := -direction if end_index == trim_samples else direction
+		for lane_side: float in [-1.0, 1.0]:
+			var inner := top + side * lane_side * half_deck
+			var outer := top + side * lane_side * (half_deck + 0.4)
+			_append_quad(
+				vertices, normals, uvs,
+				inner + Vector3.UP * 0.06,
+				outer + Vector3.UP * 0.06,
+				outer + Vector3.UP * 0.86,
+				inner + Vector3.UP * 0.86,
+				facing,
+				false
+			)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var body := MeshInstance3D.new()
+	body.name = node_name + " stonework"
+	body.mesh = mesh
+	body.material_override = stone
+	root.add_child(body)
+
+
+func _bridge_soffit_height(
+	weight: float, from_ground: float, to_ground: float, arch_height: float
+) -> float:
+	# Deep at the abutments, thin at the crown: reads as a stone arch.
+	var crown := _bridge_arch(weight)
+	return (
+		lerpf(from_ground, to_ground, weight)
+		+ crown * arch_height
+		- 0.55
+		- (1.0 - crown) * 1.9
+	)
+
+
+func _bridge_strip_mesh(
+	tops: PackedVector3Array,
+	side: Vector3,
+	left: float,
+	right: float,
+	lift: float,
+	color: Color,
+	length: float
+) -> MeshInstance3D:
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var indices := PackedInt32Array()
+	for index in tops.size():
+		var along := float(index) / float(tops.size() - 1) * length
+		var base := tops[index] + Vector3.UP * lift
+		var distance_to_bank := minf(along, length - along)
+		for across in [left, right]:
+			var vertex: Vector3 = base + side * float(across)
+			if distance_to_bank < 1.5:
+				var bank := ground_height_at(vertex.x, vertex.z) + 0.035 + lift
+				vertex.y = lerpf(bank, vertex.y, smoothstep(0.0, 1.5, distance_to_bank))
+			vertices.append(vertex)
+		normals.append(Vector3.UP)
+		normals.append(Vector3.UP)
+		uvs.append(Vector2(left / 3.2, along / 3.2))
+		uvs.append(Vector2(right / 3.2, along / 3.2))
+	for index in tops.size() - 1:
+		var current := index * 2
+		indices.append_array(PackedInt32Array([
+			current, current + 2, current + 1,
+			current + 1, current + 2, current + 3,
+		]))
+	# Raised sidewalks get a kerb face so they read as a step, not a decal.
+	if lift > 0.1:
+		var kerb_x := right if absf(right) < absf(left) else left
+		var outward := 1.0 if kerb_x == right else -1.0
+		var start := vertices.size()
+		for index in tops.size():
+			var base := tops[index] + side * kerb_x
+			vertices.append(base)
+			vertices.append(base + Vector3.UP * lift)
+			normals.append(side * outward)
+			normals.append(side * outward)
+			uvs.append(Vector2(0.0, float(index)))
+			uvs.append(Vector2(0.05, float(index)))
+		for index in tops.size() - 1:
+			var current := start + index * 2
+			if outward > 0.0:
+				indices.append_array(PackedInt32Array([
+					current, current + 1, current + 2,
+					current + 2, current + 1, current + 3,
+				]))
+			else:
+				indices.append_array(PackedInt32Array([
+					current, current + 2, current + 1,
+					current + 1, current + 2, current + 3,
+				]))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	instance.material_override = _surface_material(color)
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return instance
+
+
+func _append_quad(
+	vertices: PackedVector3Array,
+	normals: PackedVector3Array,
+	uvs: PackedVector2Array,
+	a: Vector3,
+	b: Vector3,
+	c: Vector3,
+	d: Vector3,
+	normal: Vector3,
+	flip: bool
+) -> void:
+	var order := [a, b, c, a, c, d]
+	if flip:
+		order = [a, c, b, a, d, c]
+	# Godot treats clockwise winding as front-facing; pick the order whose
+	# geometric normal agrees with the requested one.
+	var geometric: Vector3 = (order[1] - order[0]).cross(order[2] - order[0])
+	if geometric.dot(normal) > 0.0:
+		order = [order[0], order[2], order[1], order[3], order[5], order[4]]
+	for vertex: Vector3 in order:
+		vertices.append(vertex)
+		normals.append(normal)
+		uvs.append(Vector2(vertex.x + vertex.z, vertex.y) / 3.2)
 
 
 func _make_ridable_surface_segment(
@@ -3506,8 +3898,8 @@ func _make_market_festival_decor() -> void:
 		var ground := ground_height_at(point.x, point.y)
 		var mast := _make_box(
 			"Market garland mast %02d" % index,
-			Vector3(point.x, ground + 3.1, point.y),
-			Vector3(0.13, 6.2, 0.13),
+			Vector3(point.x, ground + 3.3, point.y),
+			Vector3(0.13, 6.6, 0.13),
 			Color("31433d"),
 			true,
 			_material(Color("31433d"))
@@ -3525,12 +3917,14 @@ func _make_market_festival_decor() -> void:
 		_add_visual_mesh(
 			"Garland mast finial",
 			finial,
-			Vector3(point.x, ground + 6.25, point.y),
+			Vector3(point.x, ground + 6.65, point.y),
 			_material(Color("c49b51")),
 			Vector3.ZERO,
 			self
 		)
-		anchors.append(Vector3(point.x, ground + 5.95, point.y))
+		# Tall enough that the diagonal line's sag still clears a rider and a
+		# delivery truck over the hump of the market square.
+		anchors.append(Vector3(point.x, ground + 6.35, point.y))
 
 	for connection in [
 		[0, 1],
@@ -3710,13 +4104,9 @@ func _make_heritage_house(
 	color: Color,
 	rotation_y: float
 ) -> void:
-	if not _building_footprint_is_road_clear(at, width + 0.16, depth + 0.16, rotation_y):
-		var rejected_count := int(get_meta("road_rejected_building_count", 0))
-		set_meta("road_rejected_building_count", rejected_count + 1)
-		return
-	var grounded_at := at
-	var height_range := _footprint_height_range(at, width, depth, rotation_y)
-	grounded_at.y = height_range.y + 0.04
+	var road_clear := _building_footprint_is_road_clear(
+		at, width + 0.16, depth + 0.16, rotation_y
+	)
 	var style_seed := absi(hash(node_name))
 	var prague_style := (
 		(absf(at.x) < 58.0 and at.z > -55.0 and at.z < 52.0)
@@ -3728,9 +4118,43 @@ func _make_heritage_house(
 		or "cottage" in node_name.to_lower()
 		or "North bank" in node_name
 	)
+	var silhouette_variant := style_seed % 4
+	var fit := _fit_house_parcel(
+		at, width, depth, rotation_y, cornish_style and silhouette_variant == 0, road_clear
+	)
+	if fit.is_empty() and not road_clear:
+		var rejected_count := int(get_meta("road_rejected_building_count", 0))
+		set_meta("road_rejected_building_count", rejected_count + 1)
+		if OS.has_environment("BIKEGAME_DEBUG_PARCELS"):
+			print("Road-rejected house: %s" % node_name)
+		return
+	if not fit.is_empty() and not road_clear:
+		# Counted alongside rejections: the authored spot overlapped a road and
+		# the house was moved clear of it instead of being dropped.
+		var relocated_count := int(get_meta("road_relocated_building_count", 0))
+		set_meta("road_relocated_building_count", relocated_count + 1)
+	if fit.is_empty():
+		var crowded_count := int(get_meta("crowded_building_count", 0))
+		set_meta("crowded_building_count", crowded_count + 1)
+		if OS.is_debug_build() and OS.has_environment("BIKEGAME_DEBUG_PARCELS"):
+			print("Crowded house skipped: %s at %s" % [node_name, at])
+		return
+	at = fit.at
+	width = float(fit.width)
+	depth = float(fit.depth)
+	if not bool(fit.wing) and cornish_style and silhouette_variant == 0:
+		# No room behind for the croft annex; use the compact turret form.
+		silhouette_variant = 3
+	_building_parcels.append(fit.parcel)
+	_suppress_parcel_registration = true
+	var grounded_at := at
+	var height_range := _footprint_height_range(at, width, depth, rotation_y)
+	grounded_at.y = height_range.y + 0.04
 	var exposed_stone := cornish_style and style_seed % 4 == 0
 	var wall_material: Material = (
-		_stone_material(Color("918777"))
+		# Warm sandstone sits inside the pastel palette; the former grey-olive
+		# read as a muddy outlier next to every painted facade.
+		_stone_material(Color("cdbb9c"))
 		if exposed_stone
 		else _facade_material(color)
 	)
@@ -3753,9 +4177,10 @@ func _make_heritage_house(
 		_stone_material(DARK_STONE)
 	)
 	foundation.add_to_group("terrain_sealed_foundation")
+	foundation.set_meta("building_owner", node_name)
 	foundation.set_meta("foundation_bottom", foundation_bottom)
 	foundation.set_meta("sampled_ground_minimum", height_range.x)
-	_make_rotated_box(
+	var shell := _make_rotated_box(
 		node_name,
 		grounded_at + Vector3(0.0, height * 0.5, 0.0),
 		Vector3(width, height, depth),
@@ -3764,6 +4189,7 @@ func _make_heritage_house(
 		true,
 		wall_material
 	)
+	shell.add_to_group("building_shell")
 	var roof_color := (
 		SLATE
 		if cornish_style and style_seed % 3 != 0
@@ -3771,6 +4197,7 @@ func _make_heritage_house(
 	)
 	var roof_pitch := 34.0 if cornish_style else 29.0
 	var uses_hipped_roof := prague_style and style_seed % 2 == 0
+	shell.set_meta("house_silhouette_variant", silhouette_variant)
 	if uses_hipped_roof:
 		_make_hipped_roof(
 			grounded_at + Vector3(0.0, height, 0.0),
@@ -3790,8 +4217,13 @@ func _make_heritage_house(
 			wall_material,
 			roof_pitch
 		)
-	if cornish_style and style_seed % 3 == 0:
-		_make_cottage_rear_wing(
+	# Silhouette variants occupy stretches of the main walls. Each reports
+	# them as [face, Vector3(local_min, local_max, top_y)] so the window grid
+	# below skips those bays instead of burying windows inside the annex or
+	# leaving their frames poking out of its sides.
+	var blocked_walls: Array = []
+	if cornish_style and silhouette_variant == 0:
+		blocked_walls = _make_cottage_rear_wing(
 			node_name,
 			grounded_at,
 			width,
@@ -3803,8 +4235,8 @@ func _make_heritage_house(
 			roof_color,
 			style_seed
 		)
-	elif prague_style and style_seed % 3 == 1:
-		_make_projecting_urban_bay(
+	elif prague_style and silhouette_variant == 1:
+		blocked_walls = _make_projecting_urban_bay(
 			node_name,
 			grounded_at,
 			width,
@@ -3812,6 +4244,30 @@ func _make_heritage_house(
 			depth,
 			rotation_y,
 			color,
+			wall_material,
+			style_seed
+		)
+	elif silhouette_variant == 2 and not _house_front_faces_water(grounded_at, depth, rotation_y):
+		blocked_walls = _make_front_gable_projection(
+			node_name,
+			grounded_at,
+			width,
+			height,
+			depth,
+			rotation_y,
+			color,
+			wall_material,
+			roof_color,
+			style_seed
+		)
+	else:
+		blocked_walls = _make_house_corner_turret(
+			node_name,
+			grounded_at,
+			width,
+			height,
+			depth,
+			rotation_y,
 			wall_material,
 			style_seed
 		)
@@ -3870,13 +4326,19 @@ func _make_heritage_house(
 			var horizontal := (
 				(float(column) + 0.5) / float(columns) - 0.5
 			) * (width - 1.2)
-			_heritage_window_transforms.append(
-				Transform3D(
-					back_basis,
-					grounded_at + back + back_right * horizontal + Vector3.UP * window_y
+			# back_right is local -x, so the rear window sits at local -horizontal.
+			if not _wall_bay_is_blocked(blocked_walls, "back", -horizontal, window_y):
+				_heritage_window_transforms.append(
+					Transform3D(
+						back_basis,
+						grounded_at + back + back_right * horizontal + Vector3.UP * window_y
+					)
 				)
-			)
-			if floor_index == 0 and absf(horizontal) < 0.8:
+			# Door leaf + stone surround reach 0.74 m from the centre line; keep a
+			# readable strip of wall between them and the nearest window frame.
+			if floor_index == 0 and absf(horizontal) < DOOR_WINDOW_CLEARANCE:
+				continue
+			if _wall_bay_is_blocked(blocked_walls, "front", horizontal, window_y):
 				continue
 			# Delivery-game signage is added after the procedural city is built.
 			# Reserve its facade bay here so lettering never sits on top of a
@@ -3902,30 +4364,191 @@ func _make_heritage_house(
 			var side_horizontal := (
 				(float(column) + 0.5) / float(side_columns) - 0.5
 			) * (depth - 1.2)
-			_heritage_window_transforms.append(
-				Transform3D(
-					right_side_basis,
-					grounded_at
-					+ right_side
-					+ right_side_across * side_horizontal
-					+ Vector3.UP * window_y
+			# right_side_across is local -z, left_side_across is local +z.
+			if not _wall_bay_is_blocked(blocked_walls, "right", -side_horizontal, window_y):
+				_heritage_window_transforms.append(
+					Transform3D(
+						right_side_basis,
+						grounded_at
+						+ right_side
+						+ right_side_across * side_horizontal
+						+ Vector3.UP * window_y
+					)
 				)
-			)
-			_heritage_window_transforms.append(
-				Transform3D(
-					left_side_basis,
-					grounded_at
-					+ left_side
-					+ left_side_across * side_horizontal
-					+ Vector3.UP * window_y
+			if not _wall_bay_is_blocked(blocked_walls, "left", side_horizontal, window_y):
+				_heritage_window_transforms.append(
+					Transform3D(
+						left_side_basis,
+						grounded_at
+						+ left_side
+						+ left_side_across * side_horizontal
+						+ Vector3.UP * window_y
+					)
 				)
-			)
 	_heritage_door_transforms.append(
 		Transform3D(
 			facing_basis,
 			grounded_at + facing + Vector3.UP * 1.1
 		)
 	)
+	_suppress_parcel_registration = false
+
+
+const DOOR_WINDOW_CLEARANCE := 1.75
+# Half the outer width of a heritage window frame plus a little wall margin.
+const WINDOW_BAY_HALF_WIDTH := 0.72
+
+
+func _wall_bay_is_blocked(
+	blocked_walls: Array, face: String, along: float, window_y: float
+) -> bool:
+	for entry: Array in blocked_walls:
+		if entry[0] != face:
+			continue
+		var interval: Vector3 = entry[1]
+		if (
+			window_y - 0.66 < interval.z
+			and along + WINDOW_BAY_HALF_WIDTH > interval.x
+			and along - WINDOW_BAY_HALF_WIDTH < interval.y
+		):
+			return true
+	return false
+
+
+# Clear air between neighbouring parcels (overhangs included). Below ~2.5m
+# the rows still read as one fused block from the saddle.
+const BUILDING_GAP := 2.6
+const HOUSE_SIDE_OVERHANG := 0.5
+const HOUSE_FRONT_REACH := 1.3
+
+
+## Finds a footprint for a house that keeps clear of every building already
+## placed. Tries, in order: as authored, without the rear croft wing, narrower,
+## and nudged sideways along the street. Returns {} when nothing fits.
+func _fit_house_parcel(
+	at: Vector3,
+	width: float,
+	depth: float,
+	rotation_y: float,
+	wants_wing: bool,
+	authored_road_clear := true
+) -> Dictionary:
+	var wing_reach := 0.0
+	if wants_wing:
+		wing_reach = clampf(depth * 0.9, 5.2, 8.4) * 0.84 - depth * 0.5
+	var along := Vector3(cos(rotation_y), 0.0, -sin(rotation_y))
+	var inward := Vector3(sin(rotation_y), 0.0, cos(rotation_y))
+	var options: Array = []
+	if wants_wing:
+		options.append([1.0, true, Vector2.ZERO, 1.0])
+	for depth_scale: float in [1.0, 0.82]:
+		for width_scale: float in [1.0, 0.92, 0.84, 0.78, 0.72]:
+			for shift_z: float in [0.0, 1.0, -1.0, 2.0, -2.0, 3.0, -3.0]:
+				for shift_x: float in [0.0, 0.9, -0.9, 1.8, -1.8, 2.7, -2.7, 3.6, -3.6]:
+					options.append([width_scale, false, Vector2(shift_x, shift_z), depth_scale])
+	var authored_depth := depth
+	for option: Array in options:
+		var fit_width := width * float(option[0])
+		depth = authored_depth * float(option[3])
+		var with_wing := bool(option[1])
+		var shift: Vector2 = option[2]
+		var candidate := at + along * shift.x + inward * shift.y
+		if with_wing and _wing_reaches_water(candidate, fit_width, depth, wing_reach, inward, along):
+			continue
+		if (not shift.is_zero_approx() or not authored_road_clear) and not _building_footprint_is_road_clear(
+			candidate, fit_width + 0.16, depth + 0.16, rotation_y
+		):
+			continue
+		var parcel := _house_parcel_polygon(
+			candidate,
+			fit_width * 0.5 + HOUSE_SIDE_OVERHANG,
+			depth * 0.5 + (maxf(wing_reach, 0.0) if with_wing else 0.35),
+			depth * 0.5 + HOUSE_FRONT_REACH,
+			rotation_y
+		)
+		if _parcel_is_free(parcel):
+			return {
+				"at": candidate,
+				"width": fit_width,
+				"depth": depth,
+				"wing": with_wing,
+				"parcel": parcel,
+			}
+	return {}
+
+
+## Canal-front houses keep a flush facade: a projecting gable bay would hang
+## over the quay edge into the water.
+func _house_front_faces_water(at: Vector3, depth: float, rotation_y: float) -> bool:
+	var front := Basis(Vector3.UP, rotation_y) * Vector3(0.0, 0.0, depth * 0.5 + 2.2)
+	var probe := at + front
+	return _natural_ground_height_at(probe.x, probe.z) < WATER_LEVEL + 0.25
+
+
+## True when a rear annex reaching `wing_reach` behind the house would stand
+## over a channel or the sea. `inward` points out of the front door.
+func _wing_reaches_water(
+	at: Vector3,
+	width: float,
+	depth: float,
+	wing_reach: float,
+	inward: Vector3,
+	along: Vector3
+) -> bool:
+	var back := at - inward * (depth * 0.5 + maxf(wing_reach, 0.0))
+	for lateral: float in [-0.5, 0.0, 0.5]:
+		var probe := back + along * width * lateral
+		if _natural_ground_height_at(probe.x, probe.z) < WATER_LEVEL + 0.25:
+			return true
+	return false
+
+
+func _house_parcel_polygon(
+	at: Vector3,
+	half_width: float,
+	back_reach: float,
+	front_reach: float,
+	rotation_y: float
+) -> PackedVector2Array:
+	var axis_x := Vector2(cos(rotation_y), -sin(rotation_y))
+	var axis_z := Vector2(sin(rotation_y), cos(rotation_y))
+	var center := Vector2(at.x, at.z)
+	return PackedVector2Array([
+		center - axis_x * half_width - axis_z * back_reach,
+		center + axis_x * half_width - axis_z * back_reach,
+		center + axis_x * half_width + axis_z * front_reach,
+		center - axis_x * half_width + axis_z * front_reach,
+	])
+
+
+func _parcel_is_free(parcel: PackedVector2Array) -> bool:
+	# Stored parcels are not grown, so the candidate carries the full gap.
+	var grown := Geometry2D.offset_polygon(parcel, BUILDING_GAP)
+	if grown.is_empty():
+		return true
+	var shape: PackedVector2Array = grown[0]
+	var bounds := Rect2(shape[0], Vector2.ZERO)
+	for point in shape:
+		bounds = bounds.expand(point)
+	for other: PackedVector2Array in _building_parcels:
+		var other_bounds := Rect2(other[0], Vector2.ZERO)
+		for point in other:
+			other_bounds = other_bounds.expand(point)
+		if not bounds.grow(BUILDING_GAP).intersects(other_bounds):
+			continue
+		if not Geometry2D.intersect_polygons(shape, other).is_empty():
+			return false
+	return true
+
+
+func _register_box_parcel(at: Vector3, size: Vector3, rotation_y: float) -> void:
+	if _suppress_parcel_registration or _road_plan_only:
+		return
+	if size.y < 3.0 or minf(size.x, size.z) < 2.4:
+		return
+	_building_parcels.append(_house_parcel_polygon(
+		at, size.x * 0.5 + 0.3, size.z * 0.5 + 0.3, size.z * 0.5 + 0.3, rotation_y
+	))
 
 
 func _make_cottage_rear_wing(
@@ -3939,7 +4562,7 @@ func _make_cottage_rear_wing(
 	wall_material: Material,
 	roof_color: Color,
 	style_seed: int
-) -> void:
+) -> Array:
 	var facing_basis := Basis(Vector3.UP, rotation_y)
 	var wing_width := clampf(width * 0.52, 3.8, 5.8)
 	var wing_depth := clampf(depth * 0.9, 5.2, 8.4)
@@ -3957,7 +4580,7 @@ func _make_cottage_rear_wing(
 		rotation_y,
 		0.3
 	):
-		return
+		return []
 	var height_range := _footprint_height_range(
 		wing_at,
 		wing_width,
@@ -3985,6 +4608,7 @@ func _make_cottage_rear_wing(
 		_stone_material(DARK_STONE)
 	)
 	wing_foundation.add_to_group("terrain_sealed_foundation")
+	wing_foundation.set_meta("building_owner", node_name)
 	wing_foundation.set_meta("foundation_bottom", wing_foundation_bottom)
 	wing_foundation.set_meta("sampled_ground_minimum", height_range.x)
 	var body := _make_rotated_box(
@@ -3997,6 +4621,22 @@ func _make_cottage_rear_wing(
 		wall_material
 	)
 	body.add_to_group("house_shape_variant")
+	body.add_to_group("house_variant_croft_wing")
+	# Treat the annex as a complete little building volume. Rear and outward
+	# gable windows keep it readable when the rider passes behind the parcel.
+	var wing_back_basis := Basis(Vector3.UP, rotation_y + PI)
+	_heritage_window_transforms.append(Transform3D(
+		wing_back_basis,
+		Vector3(wing_at.x, wing_base_y + 1.55, wing_at.z)
+		+ wing_back_basis * Vector3(0.0, 0.0, wing_depth * 0.5 + 0.06)
+	))
+	var outward_rotation := rotation_y + side * PI * 0.5
+	var outward_basis := Basis(Vector3.UP, outward_rotation)
+	_heritage_window_transforms.append(Transform3D(
+		outward_basis,
+		Vector3(wing_at.x, wing_base_y + 1.55, wing_at.z)
+		+ outward_basis * Vector3(0.0, 0.0, wing_width * 0.5 + 0.06)
+	))
 	_make_gabled_roof(
 		Vector3(wing_at.x, wing_base_y + wing_height, wing_at.z),
 		wing_width,
@@ -4006,6 +4646,17 @@ func _make_cottage_rear_wing(
 		wall_material,
 		38.0
 	)
+	# The annex abuts the rear wall; its roof ridge rises roughly a storey
+	# above the eaves, so keep main rear windows clear up to there.
+	var wing_top := wing_base_y - grounded_at.y + wing_height + 1.4
+	return [[
+		"back",
+		Vector3(
+			local_center.x - wing_width * 0.5,
+			local_center.x + wing_width * 0.5,
+			wing_top
+		),
+	]]
 
 
 func _make_projecting_urban_bay(
@@ -4018,13 +4669,13 @@ func _make_projecting_urban_bay(
 	color: Color,
 	wall_material: Material,
 	style_seed: int
-) -> void:
+) -> Array:
 	var facing_basis := Basis(Vector3.UP, rotation_y)
 	var bay_width := clampf(width * 0.27, 2.1, 3.0)
 	var bay_depth := 0.74
 	var bay_height := minf(height - 0.45, 5.9)
 	if bay_height < 3.2:
-		return
+		return []
 	var horizontal := width * (0.17 if style_seed % 2 == 0 else -0.17)
 	var bay_at := (
 		grounded_at
@@ -4041,7 +4692,7 @@ func _make_projecting_urban_bay(
 		rotation_y,
 		0.12
 	):
-		return
+		return []
 	var body := _make_rotated_box(
 		node_name + " projecting bay",
 		bay_at,
@@ -4052,6 +4703,7 @@ func _make_projecting_urban_bay(
 		wall_material
 	)
 	body.add_to_group("house_shape_variant")
+	body.add_to_group("house_variant_guild_bay")
 	var cap_at := (
 		grounded_at
 		+ facing_basis * Vector3(
@@ -4082,6 +4734,224 @@ func _make_projecting_urban_bay(
 		_heritage_window_transforms.append(
 			Transform3D(facing_basis, window_at)
 		)
+	# Stone cap overhangs the bay by 0.13 m each side.
+	return [[
+		"front",
+		Vector3(
+			horizontal - bay_width * 0.5 - 0.13,
+			horizontal + bay_width * 0.5 + 0.13,
+			bay_height + 0.3
+		),
+	]]
+
+
+func _make_front_gable_projection(
+	node_name: String,
+	grounded_at: Vector3,
+	width: float,
+	height: float,
+	depth: float,
+	rotation_y: float,
+	color: Color,
+	wall_material: Material,
+	roof_color: Color,
+	style_seed: int
+) -> Array:
+	# Blender study: harbour houses gain their identity from one narrow
+	# street-facing gable rather than another full-width roof treatment.
+	var facing_basis := Basis(Vector3.UP, rotation_y)
+	var projection_width := clampf(width * 0.38, 3.0, 4.6)
+	var projection_depth := 1.35
+	# Preserve a full doorway and canopy beside the projecting bay.
+	projection_width = minf(projection_width, width * 0.5 - 1.28)
+	if projection_width < 1.7:
+		return []
+	var horizontal := (width * 0.5 - projection_width * 0.5 - 0.14) * (1 if style_seed % 2 == 0 else -1)
+	var projection_at := (
+		grounded_at
+		+ facing_basis * Vector3(
+			horizontal,
+			0.0,
+			depth * 0.5 + projection_depth * 0.34
+		)
+	)
+	if not _building_footprint_is_road_clear(
+		projection_at,
+		projection_width,
+		projection_depth,
+		rotation_y,
+		0.18
+	):
+		return []
+	var projection_height := maxf(3.8, height - 0.32)
+	var body := _make_rotated_box(
+		node_name + " harbour front gable",
+		projection_at + Vector3.UP * projection_height * 0.5,
+		Vector3(projection_width, projection_height, projection_depth),
+		color,
+		rotation_y,
+		false,
+		wall_material
+	)
+	body.add_to_group("house_shape_variant")
+	body.add_to_group("house_variant_harbour_gable")
+	_make_gabled_roof(
+		projection_at
+		+ facing_basis * Vector3(0.0, projection_height, projection_depth * 0.16),
+		projection_depth + 0.9,
+		projection_width + 0.55,
+		rotation_y + PI * 0.5,
+		roof_color,
+		wall_material,
+		42.0
+	)
+	var front_position := (
+		grounded_at
+		+ facing_basis * Vector3(
+			horizontal,
+			minf(2.0, projection_height * 0.38),
+			depth * 0.5 + projection_depth * 0.84 + 0.04
+		)
+	)
+	_heritage_window_transforms.append(Transform3D(facing_basis, front_position))
+	for floor_index in range(1, int(projection_height / 2.15)):
+		var upper := front_position + Vector3.UP * (float(floor_index) * 2.15)
+		if upper.y < grounded_at.y + projection_height - 0.74:
+			_heritage_window_transforms.append(Transform3D(facing_basis, upper))
+
+	# The cross-gable is intentionally offset, so give the central entrance its
+	# own shallow canopy instead of stretching the gable far enough to cover it.
+	var canopy_at := (
+		grounded_at
+		+ facing_basis * Vector3(0.0, 2.38, depth * 0.5 + 0.72)
+	)
+	var canopy := _make_rotated_box(
+		node_name + " slate entrance canopy",
+		canopy_at,
+		Vector3(2.05, 0.16, 1.28),
+		roof_color,
+		rotation_y,
+		false,
+		_roof_material(roof_color)
+	)
+	canopy.add_to_group("house_shape_variant")
+	canopy.add_to_group("covered_house_entrance")
+	for bracket_x in [-0.68, 0.68]:
+		var bracket := _make_visual_box(
+			node_name + " canopy bracket",
+			grounded_at
+			+ facing_basis * Vector3(
+				bracket_x,
+				2.08,
+				depth * 0.5 + 0.35
+			),
+			Vector3(0.1, 0.7, 0.1),
+			Color("d3c9ae")
+		)
+		bracket.rotation.y = rotation_y
+	# Full-height cross-gable plus its roof overhang.
+	return [[
+		"front",
+		Vector3(
+			horizontal - projection_width * 0.5 - 0.3,
+			horizontal + projection_width * 0.5 + 0.3,
+			INF
+		),
+	]]
+
+
+func _make_house_corner_turret(
+	node_name: String,
+	grounded_at: Vector3,
+	width: float,
+	height: float,
+	depth: float,
+	rotation_y: float,
+	wall_material: Material,
+	style_seed: int
+) -> Array:
+	# The lodge variant is compact: it changes the roofline and corner shadow
+	# without widening the collision footprint into a cycle lane.
+	if width < 8.8 or height < 5.8:
+		return []
+	var facing_basis := Basis(Vector3.UP, rotation_y)
+	var side := -1.0 if style_seed % 2 == 0 else 1.0
+	var radius := 1.05
+	var turret_height := height + 1.15
+	var turret_at := (
+		grounded_at
+		+ facing_basis * Vector3(
+			side * (width * 0.5 - radius * 0.62),
+			turret_height * 0.5,
+			depth * 0.5 - radius * 0.5
+		)
+	)
+	var turret_mesh := CylinderMesh.new()
+	turret_mesh.top_radius = radius
+	turret_mesh.bottom_radius = radius
+	turret_mesh.height = turret_height
+	turret_mesh.radial_segments = 8
+	var turret := MeshInstance3D.new()
+	turret.name = node_name + " octagonal corner lodge"
+	turret.position = turret_at
+	# CylinderMesh puts a vertex on +Z; turn by half a segment so a flat face
+	# looks down the street and windows can sit flush on it.
+	turret.rotation.y = rotation_y + PI / 8.0
+	turret.mesh = turret_mesh
+	turret.material_override = wall_material
+	turret.add_to_group("house_shape_variant")
+	turret.add_to_group("house_variant_corner_lodge")
+	add_child(turret)
+
+	var cap_mesh := CylinderMesh.new()
+	cap_mesh.top_radius = 0.08
+	cap_mesh.bottom_radius = radius + 0.32
+	cap_mesh.height = 1.75
+	cap_mesh.radial_segments = 8
+	var cap := MeshInstance3D.new()
+	cap.name = node_name + " lodge turret cap"
+	cap.position = turret_at + Vector3.UP * (turret_height * 0.5 + 0.9)
+	cap.rotation.y = rotation_y + PI / 8.0
+	cap.mesh = cap_mesh
+	cap.material_override = _roof_material(SLATE)
+	# Cone base sits just above the turret wall top.
+	cap.set_meta("roof_clearance", 0.9 - cap_mesh.height * 0.5)
+	cap.add_to_group("heritage_roof")
+	cap.add_to_group("house_shape_variant")
+	add_child(cap)
+
+	# Windows climb around the exposed faces of the stair tower (street,
+	# corner, outer side). The faces turned toward the house are inside the
+	# main shell, so nothing is placed there. Each octagon face is only
+	# ~0.8 m wide, so the standard window is narrowed to sit flush on it.
+	var apothem := radius * cos(PI / 8.0)
+	for window_data in [
+		[0.0, 2.0],
+		[side * PI * 0.25, 3.45],
+		[side * PI * 0.5, 4.9],
+		[side * PI * 0.25, 6.35],
+	]:
+		if float(window_data[1]) > turret_height - 0.85:
+			continue
+		var window_rotation := rotation_y + float(window_data[0])
+		var window_basis := Basis(Vector3.UP, window_rotation)
+		var narrow_basis := window_basis.scaled_local(Vector3(0.6, 1.0, 1.0))
+		_heritage_window_transforms.append(Transform3D(
+			narrow_basis,
+			Vector3(turret_at.x, grounded_at.y + float(window_data[1]), turret_at.z)
+			+ window_basis * Vector3(0.0, 0.0, apothem + 0.055)
+		))
+	# The tower swallows the front corner of the main facade and the
+	# adjoining stretch of the side wall.
+	var turret_x := side * (width * 0.5 - radius * 0.62)
+	var turret_z := depth * 0.5 - radius * 0.5
+	return [
+		["front", Vector3(turret_x - radius, turret_x + radius, INF)],
+		[
+			"right" if side > 0.0 else "left",
+			Vector3(turret_z - radius, turret_z + radius, INF),
+		],
+	]
 
 
 func _make_waterfront_door_landing(
@@ -5063,6 +5933,8 @@ func _queue_foliage(
 		return
 	if not _foliage_position_is_clear(at, _foliage_clearance_for_variant(variant)):
 		return
+	if variant.begins_with("tree_"):
+		scale *= TREE_SCALE_BOOST
 	var grounded_at := at
 	grounded_at.y = ground_height_at(at.x, at.z)
 	var basis := Basis.IDENTITY.rotated(Vector3.UP, rotation_y)
@@ -5082,7 +5954,7 @@ func _queue_foliage(
 
 func _foliage_clearance_for_variant(variant: String) -> float:
 	if variant.begins_with("tree_"):
-		return 2.8
+		return 3.3
 	if variant.begins_with("bush_"):
 		return 1.15
 	return 0.55
@@ -5136,47 +6008,117 @@ func _distance_to_segment_2d(point: Vector2, from: Vector2, to: Vector2) -> floa
 	return point.distance_to(from.lerp(to, weight))
 
 
+# Use the same layer order across every approach. A joining carriageway
+# covers the other arm's cycle paint, which in turn covers its sidewalk.
+# Offsets match the terrain triangles and stay below the bridge decks.
+const WALK_Y := 0.032
+const EDGE_Y := 0.048
+const TRACK_Y := 0.060
+const STRIPE_Y := 0.072
+const ROAD_Y := 0.084
+const PAINT_Y := 0.096
+const MARKING := Color("efe7cf")
+const TRACK_INSET := 1.875
+var _junction_clearings: Array[Vector3] = [] # x, z, marking setback
+
+
 func _make_modern_road(
-	node_name: String,
-	from: Vector3,
-	to: Vector3,
-	width: float,
-	marking_trim_from := 0.0,
-	marking_trim_to := 0.0
+	node_name: String, from: Vector3, to: Vector3, width: float
 ) -> void:
-	_register_road_corridor(from, to, width + 3.0, width)
-	if _road_plan_only:
+	_make_modern_path(node_name, [from, to], width)
+
+
+func _street_profile(node_name: String, samples: Array[Vector3], width: float) -> void:
+	_make_terrain_ribbon(node_name + " sidewalk", samples, width + 3.0, 0.0, SIDEWALK, WALK_Y)
+	# Narrow access lanes are shared streets. Two full tracks would leave
+	# less than half a metre of asphalt between them on the farm lane.
+	if width < 7.0:
+		_make_terrain_ribbon(node_name, samples, width, 0.0, ASPHALT, ROAD_Y)
 		return
-	_make_flat_segment(node_name + " sidewalk", from, to, width + 3.0, SIDEWALK, 0.055)
-	_make_flat_segment(node_name, from, to, width, ASPHALT, 0.085)
-	var flat_direction := Vector3(to.x - from.x, 0.0, to.z - from.z).normalized()
-	var marked_from := from + flat_direction * marking_trim_from
-	var marked_to := to - flat_direction * marking_trim_to
-	if Vector2(
-		marked_to.x - marked_from.x,
-		marked_to.z - marked_from.z
-	).length() < 0.5:
+	var core := width - TRACK_INSET * 2.0
+	_make_terrain_ribbon(node_name + " edge", samples, width, 0.0, ASPHALT, EDGE_Y)
+	_make_terrain_ribbon(node_name + " cycle tracks", samples, width - 0.45, 0.0, CYCLE_RED, TRACK_Y)
+	_make_terrain_ribbon(node_name + " lane borders", samples, core + 0.20, 0.0, MARKING, STRIPE_Y)
+	_make_terrain_ribbon(node_name, samples, core, 0.0, ASPHALT, ROAD_Y)
+	_make_center_dashes(node_name, samples)
+
+
+func _markings_clear(at: Vector3, extra: float) -> bool:
+	var point := Vector2(at.x, at.z)
+	for junction in _junction_clearings:
+		if point.distance_squared_to(Vector2(junction.x, junction.y)) < (junction.z + extra) ** 2:
+			return false
+	return true
+
+
+func _make_center_dashes(node_name: String, samples: Array[Vector3]) -> void:
+	# Measure along the curve, independent of how finely each bend is sampled.
+	# Omit entire dashes near junctions, avoiding fragments in the turning area.
+	const DASH := 2.4
+	const PERIOD := 5.0
+	var vertices := PackedVector3Array()
+	var indices := PackedInt32Array()
+	var path := Curve3D.new()
+	for point in samples:
+		path.add_point(Vector3(point.x, 0.0, point.z))
+	var length := path.get_baked_length()
+	var count := int(length / PERIOD)
+	var first := (length - float(count - 1) * PERIOD) * 0.5
+	for index in count:
+		var middle := first + float(index) * PERIOD
+		if not _markings_clear(path.sample_baked(middle), DASH * 0.5):
+			continue
+		var start := vertices.size()
+		for offset in [-DASH * 0.5, 0.0, DASH * 0.5]:
+			var distance := middle + float(offset)
+			var at := path.sample_baked(distance)
+			var heading := path.sample_baked(distance + 0.15) - path.sample_baked(distance - 0.15)
+			var side := Vector3(-heading.z, 0.0, heading.x).normalized() * 0.075
+			vertices.append(at - side)
+			vertices.append(at + side)
+		for row in 2:
+			var i := start + row * 2
+			indices.append_array(PackedInt32Array([i, i+2, i+1, i+1, i+2, i+3]))
+	_make_paint_mesh(node_name + " center line", vertices, indices)
+
+
+func _make_paint_mesh(
+	node_name: String, vertices: PackedVector3Array, indices: PackedInt32Array, crossing := false
+) -> void:
+	if vertices.is_empty():
 		return
-	_make_flat_segment(
-		node_name + " center line",
-		marked_from,
-		marked_to,
-		0.14,
-		Color("e2e1d8"),
-		0.118
-	)
-	var side := Vector3(-flat_direction.z, 0.0, flat_direction.x)
-	var lane_offset := width * 0.5 - 1.05
-	for direction: float in [-1.0, 1.0]:
-		var offset: Vector3 = side * lane_offset * direction
-		_make_flat_segment(
-			node_name + " cycle track",
-			marked_from + offset,
-			marked_to + offset,
-			1.65,
-			CYCLE_RED,
-			0.135
-		)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _conform_road_arrays(arrays, PAINT_Y))
+	var paint := MeshInstance3D.new()
+	paint.name = node_name
+	paint.mesh = mesh
+	paint.material_override = _surface_material(MARKING)
+	paint.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	paint.add_to_group("road_marking")
+	if crossing:
+		paint.add_to_group("pedestrian_crossing")
+	add_child(paint)
+
+
+func _make_crossing(center: Vector3, forward: Vector3, width: float) -> void:
+	var vertices := PackedVector3Array()
+	var indices := PackedInt32Array()
+	var right := Vector3(-forward.z, 0.0, forward.x)
+	var count := int(width / 0.84)
+	var spacing := width / float(count)
+	for stripe in count:
+		var middle := center + right * ((stripe + 0.5) * spacing - width * 0.5)
+		var i := vertices.size()
+		for along in [-0.95, 0.95]:
+			var at := middle + forward * float(along)
+			vertices.append(at - right * spacing * 0.27)
+			vertices.append(at + right * spacing * 0.27)
+		indices.append_array(PackedInt32Array([i, i+2, i+1, i+1, i+2, i+3]))
+	_make_paint_mesh("Zebra crossing", vertices, indices, true)
 
 
 func _make_cobble_road(node_name: String, from: Vector3, to: Vector3, width: float) -> void:
@@ -5189,7 +6131,7 @@ func _make_cobble_road(node_name: String, from: Vector3, to: Vector3, width: flo
 		to,
 		width + 1.2,
 		COBBLE.lightened(0.08),
-		0.06
+		WALK_Y
 	)
 	_make_flat_segment(node_name, from, to, width, COBBLE, 0.095)
 
@@ -5217,27 +6159,7 @@ func _make_modern_path(node_name: String, points: Array[Vector3], width: float) 
 		)
 	if _road_plan_only:
 		return
-	var samples := _sample_polyline(points, 3.5)
-	_make_terrain_ribbon(node_name + " sidewalk", samples, width + 3.0, 0.0, SIDEWALK, 0.07)
-	_make_terrain_ribbon(node_name, samples, width, 0.0, ASPHALT, 0.105)
-	_make_terrain_ribbon(
-		node_name + " center line",
-		samples,
-		0.14,
-		0.0,
-		Color("e2e1d8"),
-		0.135
-	)
-	var lane_offset := width * 0.5 - 1.05
-	for direction: float in [-1.0, 1.0]:
-		_make_terrain_ribbon(
-			node_name + " cycle track",
-			samples,
-			1.65,
-			lane_offset * direction,
-			CYCLE_RED,
-			0.15
-		)
+	_street_profile(node_name, _sample_polyline(points, 3.5), width)
 	for index in range(1, points.size() - 1):
 		if _path_turn_angle(points, index) < deg_to_rad(20.0):
 			continue
@@ -5247,14 +6169,14 @@ func _make_modern_path(node_name: String, points: Array[Vector3], width: float) 
 			bend,
 			(width + 3.0) * 0.59,
 			SIDEWALK,
-			0.18
+			WALK_Y
 		)
 		var roadway := _make_terrain_disc(
 			node_name + " bend roadway",
 			bend,
-			width * 0.59,
+			width * 0.5,
 			ASPHALT,
-			0.215
+			ROAD_Y
 		)
 		sidewalk.add_to_group("clean_road_bend")
 		roadway.add_to_group("clean_road_bend")
@@ -5296,7 +6218,7 @@ func _make_cobble_path(node_name: String, points: Array[Vector3], width: float) 
 		width + 1.2,
 		0.0,
 		COBBLE.lightened(0.08),
-		0.06
+		WALK_Y
 	)
 	_make_terrain_ribbon(node_name, samples, width, 0.0, COBBLE, 0.095)
 
@@ -5344,7 +6266,7 @@ func _make_terrain_ribbon(
 	height_offset: float
 ) -> void:
 	if color.is_equal_approx(SIDEWALK):
-		height_offset = 0.045
+		height_offset = WALK_Y
 	if samples.size() < 2:
 		return
 	var vertices := PackedVector3Array()
@@ -5353,17 +6275,10 @@ func _make_terrain_ribbon(
 	var uvs := PackedVector2Array()
 	var indices := PackedInt32Array()
 	var distance_along := 0.0
-	var across_segments := maxi(2, int(ceil(width / 1.5)))
+	var across_segments := maxi(1, int(ceil(width / TERRAIN_CELL_SIZE)))
 	var row_size := across_segments + 1
 
 	for index in samples.size():
-		var previous := samples[maxi(0, index - 1)]
-		var following := samples[mini(samples.size() - 1, index + 1)]
-		var tangent := Vector3(
-			following.x - previous.x,
-			0.0,
-			following.z - previous.z
-		).normalized()
 		var join_side := _ribbon_join_side(samples, index)
 		var side := join_side.normalized()
 		var center := samples[index] + join_side * center_offset
@@ -5461,7 +6376,7 @@ func _make_terrain_polygon(
 	height_offset: float
 ) -> MeshInstance3D:
 	if color.is_equal_approx(SIDEWALK):
-		height_offset = 0.045
+		height_offset = WALK_Y
 	var center := Vector2.ZERO
 	for point: Vector2 in points:
 		center += point
@@ -5537,6 +6452,8 @@ func _make_old_town_junction_paving() -> void:
 
 func _make_road_junctions() -> void:
 	var simple_junctions: Array[Vector3] = [
+		Vector3(-182.0, 0.0, -68.0),
+		Vector3(-132.0, 0.0, 70.0),
 		Vector3(0.0, 0.0, 124.0),
 		Vector3(0.0, 0.0, 78.0),
 		Vector3(-104.0, 0.0, -54.0),
@@ -5573,13 +6490,26 @@ func _make_road_junctions() -> void:
 			"show_cycle_ring": true,
 		},
 		{
+			# Formerly a bare asphalt merge apron that swallowed the sidewalks
+			# and cycle tracks of all three arms. A ringed gateway matches every
+			# other multi-road junction on the island.
+			"name": "Orchard coast gateway",
+			"position": Vector3(-128.0, 0.0, 117.0),
+			"sidewalk_inner": 9.95,
+			"sidewalk_outer": 12.2,
+			"cycle_inner": 7.95,
+			"cycle_outer": 10.25,
+			"roadway_radius": 8.15,
+			"show_cycle_ring": true,
+		},
+		{
 			"name": "East coast cycle gateway",
 			"position": Vector3(191.0, 0.0, -58.0),
-			"sidewalk_inner": 8.85,
-			"sidewalk_outer": 10.8,
+			"sidewalk_inner": 5.4,
+			"sidewalk_outer": 7.4,
 			"cycle_inner": 0.0,
 			"cycle_outer": 0.0,
-			"roadway_radius": 9.05,
+			"roadway_radius": 5.7,
 			"show_cycle_ring": false,
 		},
 	]
@@ -5589,18 +6519,15 @@ func _make_road_junctions() -> void:
 		Vector3(98.0, 0.0, -130.0),
 		Vector3(124.0, 0.0, 101.0),
 	]
-	var orchard_merge := Vector3(-128.0, 0.0, 117.0)
-	var orchard_merge_arms: Array[Vector3] = [
-		Vector3(-137.0, 0.0, 96.0),
-		Vector3(-162.0, 0.0, 96.0),
-		Vector3(-82.0, 0.0, 122.75),
-	]
 
 	if _road_plan_only:
 		for position in simple_junctions:
+			var crossing := position.z == 78.0 or position == Vector3(58, 0, -54)
+			_junction_clearings.append(Vector3(position.x, position.z, 10.0 if crossing else 6.0))
 			_register_road_corridor(position, position, 13.4, 10.4)
 		for junction: Dictionary in gateway_junctions:
 			var position: Vector3 = junction.position
+			_junction_clearings.append(Vector3(position.x, position.z, junction.sidewalk_outer))
 			_register_road_corridor(
 				position,
 				position,
@@ -5608,21 +6535,24 @@ func _make_road_junctions() -> void:
 				float(junction.roadway_radius) * 2.0
 			)
 		for position in priority_merges:
+			_junction_clearings.append(Vector3(position.x, position.z, 8.5))
 			_register_road_corridor(position, position, 18.4, 15.1)
-		# This is a shallow Y rather than an ordinary crossing. Its two western
-		# arms overlap for roughly fifteen metres before visibly separating.
-		_register_road_corridor(orchard_merge, orchard_merge, 38.0, 32.0)
 		return
 
+	# Pedestrian crossings on the long, straight arms of the signalized avenues.
+	for x in [0.0, 58.0]:
+		for side in [-1.0, 1.0]:
+			_make_crossing(Vector3(x + side * 8.5, 0, 78), Vector3.RIGHT, 9.3)
+	for side in [-1.0, 1.0]:
+		_make_crossing(Vector3(0, 0, 78.0 + side * 8.5), Vector3.BACK, 9.3)
+	for z in [-54.0, 78.0]:
+		_make_crossing(Vector3(58, 0, z + (8.5 if z < 0 else -8.5)), Vector3.BACK, 8.3)
 	for position in simple_junctions:
-		_make_terrain_disc("Junction sidewalk", position, 6.7, SIDEWALK, 0.18)
-		_make_terrain_disc("Junction", position, 5.2, ASPHALT, 0.215)
+		_make_terrain_disc("Junction sidewalk", position, 6.7, SIDEWALK, WALK_Y)
+		_make_terrain_disc("Junction", position, 5.2, ASPHALT, ROAD_Y)
 
-	# Several full road profiles meet at each of these gateways. Letting their
-	# independently triangulated sidewalk and cycle-track ribbons overlap made
-	# large spikes and patchwork wedges. Raised, concentric aprons cover those
-	# raw ends with one continuous junction; inland gateways keep a cycle ring,
-	# while the narrow coastal junction uses a quieter asphalt turning apron.
+	# Put the cycle ring under the approach carriageways so it stays
+	# continuous around the perimeter without crossing the turning lanes.
 	for junction: Dictionary in gateway_junctions:
 		var junction_name: String = junction.name
 		var position: Vector3 = junction.position
@@ -5638,47 +6568,51 @@ func _make_road_junctions() -> void:
 			float(junction.sidewalk_inner),
 			float(junction.sidewalk_outer),
 			SIDEWALK,
-			0.08
+			WALK_Y
 		)
 		var cycle_ring: MeshInstance3D
 		if bool(junction.show_cycle_ring):
+			# Painted mini-roundabout, flush with the road and fully rideable.
+			_make_terrain_disc(junction_name + " center spot", position, 1.45, MARKING, PAINT_Y)
+			_make_terrain_ring(junction_name + " center outline", position, 1.85, 2.0, MARKING, PAINT_Y)
+			_make_terrain_ring(junction_name + " lane border", position,
+				float(junction.roadway_radius) - 0.04, float(junction.roadway_radius) + 0.10,
+				MARKING, STRIPE_Y)
 			cycle_ring = _make_terrain_ring(
 				junction_name + " cycle apron",
 				position,
 				float(junction.cycle_inner),
 				float(junction.cycle_outer),
 				CYCLE_RED,
-				0.14
+				TRACK_Y
 			)
 		var roadway := _make_terrain_disc(
 			junction_name + " roadway apron",
 			position,
 			float(junction.roadway_radius),
 			ASPHALT,
-			0.16
+			ROAD_Y
 		)
 		sidewalk.add_to_group("clean_gateway_junction")
 		if cycle_ring != null:
 			cycle_ring.add_to_group("clean_gateway_junction")
 		roadway.add_to_group("clean_gateway_junction")
 
-	# These are acute bridge-to-promenade merges rather than right-angle
-	# crossings. A larger raised apron masks the overlapping sidewalk, lane,
-	# and marking ribbons and leaves one unambiguous rideable surface.
+	# Acute bridge approaches need a wider turning area.
 	for position in priority_merges:
 		var sidewalk := _make_terrain_disc(
 			"Priority merge sidewalk",
 			position,
 			9.2,
 			SIDEWALK,
-			0.185
+			WALK_Y
 		)
 		var roadway := _make_terrain_disc(
 			"Priority merge roadway",
 			position,
 			7.55,
 			ASPHALT,
-			0.225
+			ROAD_Y
 		)
 		var merge_group := (
 			"clean_coastal_merge"
@@ -5687,26 +6621,6 @@ func _make_road_junctions() -> void:
 		)
 		sidewalk.add_to_group(merge_group)
 		roadway.add_to_group(merge_group)
-	var orchard_sidewalk := _make_terrain_merge_apron(
-		"Orchard coast merge sidewalk",
-		orchard_merge,
-		orchard_merge_arms,
-		15.5,
-		6.1,
-		SIDEWALK,
-		0.19
-	)
-	var orchard_roadway := _make_terrain_merge_apron(
-		"Orchard coast merge roadway",
-		orchard_merge,
-		orchard_merge_arms,
-		15.5,
-		4.65,
-		ASPHALT,
-		0.235
-	)
-	orchard_sidewalk.add_to_group("clean_coastal_merge")
-	orchard_roadway.add_to_group("clean_coastal_merge")
 	_make_priority_merge_path(
 		"North bank western merge",
 		[
@@ -5761,26 +6675,8 @@ func _make_priority_merge_path(
 	points: Array[Vector3],
 	width: float
 ) -> void:
-	var samples := _sample_polyline(points, 2.5)
-	_make_terrain_ribbon(node_name, samples, width, 0.0, ASPHALT, 0.255)
-	_make_terrain_ribbon(
-		node_name + " center line",
-		samples,
-		0.14,
-		0.0,
-		Color("e2e1d8"),
-		0.282
-	)
-	var lane_offset := width * 0.5 - 1.05
-	for direction: float in [-1.0, 1.0]:
-		_make_terrain_ribbon(
-			node_name + " cycle track",
-			samples,
-			1.65,
-			lane_offset * direction,
-			CYCLE_RED,
-			0.295
-		)
+	# Only fill the carriageway. The promenade owns the markings and tracks.
+	_make_terrain_ribbon(node_name, points, width - TRACK_INSET * 2.0, 0.0, ASPHALT, ROAD_Y)
 
 
 func _make_terrain_disc(
@@ -5791,7 +6687,7 @@ func _make_terrain_disc(
 	height_offset: float
 ) -> MeshInstance3D:
 	if color.is_equal_approx(SIDEWALK):
-		height_offset = 0.045
+		height_offset = WALK_Y
 	var radial_segments := 64
 	var rings := maxi(2, int(ceil(radius / 1.5)))
 	var vertices := PackedVector3Array()
@@ -5869,7 +6765,7 @@ func _make_terrain_ring(
 	height_offset: float
 ) -> MeshInstance3D:
 	if color.is_equal_approx(SIDEWALK):
-		height_offset = 0.045
+		height_offset = WALK_Y
 	var radial_segments := 48
 	var radial_rings := maxi(2, int(ceil((outer_radius - inner_radius) / 0.75)))
 	var vertices := PackedVector3Array()
@@ -5957,19 +6853,31 @@ func _surface_basis(delta: Vector3) -> Basis:
 	return Basis(right, up, forward)
 
 
+func _joinery_material(framed: bool, entrance: bool) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://assets/shaders/house_glass.gdshader")
+	material.set_shader_parameter("framed", framed)
+	material.set_shader_parameter("entrance", entrance)
+	return material
+
+
 func _flush_decoration_batches() -> void:
-	_make_box_multimesh(
+	var glazing := _make_box_multimesh(
 		"Heritage windows",
 		Vector3(0.95, 1.15, 0.09),
 		_heritage_window_transforms,
 		Color("456270")
 	)
+	if glazing:
+		glazing.material_override = _joinery_material(false, false)
+	var sills: Array[Transform3D] = []
 	var window_frame_verticals: Array[Transform3D] = []
 	var window_frame_horizontals: Array[Transform3D] = []
 	var window_mullion_verticals: Array[Transform3D] = []
 	var window_mullion_horizontals: Array[Transform3D] = []
 	for window_transform: Transform3D in _heritage_window_transforms:
-		var x_axis := window_transform.basis.x.normalized()
+		# Not normalised: narrowed turret windows pull their side frames in.
+		var x_axis := window_transform.basis.x
 		var y_axis := window_transform.basis.y.normalized()
 		var z_axis := window_transform.basis.z.normalized()
 		for side in [-1.0, 1.0]:
@@ -5981,6 +6889,9 @@ func _flush_decoration_batches() -> void:
 				window_transform.basis,
 				window_transform.origin + y_axis * float(side) * 0.63 + z_axis * 0.045
 			))
+		sills.append(Transform3D(
+			window_transform.basis, window_transform.origin - y_axis * 0.705 + z_axis * 0.093
+		))
 		window_mullion_verticals.append(Transform3D(
 			window_transform.basis,
 			window_transform.origin + z_axis * 0.055
@@ -5989,6 +6900,7 @@ func _flush_decoration_batches() -> void:
 			window_transform.basis,
 			window_transform.origin + z_axis * 0.06
 		))
+	_make_box_multimesh("Projecting stone sills", Vector3(1.31, 0.11, 0.32), sills, Color("ddd1ae"))
 	_make_box_multimesh(
 		"Heritage window side frames",
 		Vector3(0.095, 1.32, 0.12),
@@ -6013,12 +6925,14 @@ func _flush_decoration_batches() -> void:
 		window_mullion_horizontals,
 		Color("d5cdb9")
 	)
-	_make_box_multimesh(
+	var entrances := _make_box_multimesh(
 		"Heritage doors",
 		Vector3(1.15, 2.2, 0.12),
 		_heritage_door_transforms,
 		Color("543c31")
 	)
+	if entrances:
+		entrances.material_override = _joinery_material(false, true)
 	var door_side_frames: Array[Transform3D] = []
 	var door_lintels: Array[Transform3D] = []
 	for door_transform: Transform3D in _heritage_door_transforms:
@@ -6309,6 +7223,8 @@ func _mesh_from_foliage_scene(packed: PackedScene, variant: String) -> Mesh:
 		var material := source_material.duplicate(true) as StandardMaterial3D
 		var source_color := material.albedo_color
 		if _is_kenney_foliage_green(source_color):
+			if variant.begins_with("tree_") or variant.begins_with("bush_"):
+				_smooth_foliage_surface(mesh, surface_index, variant)
 			var wind_material := ShaderMaterial.new()
 			wind_material.shader = FOLIAGE_SHADER
 			wind_material.set_shader_parameter("base_color", _foliage_green_for(variant))
@@ -6338,6 +7254,69 @@ func _mesh_from_foliage_scene(packed: PackedScene, variant: String) -> Mesh:
 		mesh.surface_set_material(surface_index, material)
 	scene_root.free()
 	return mesh
+
+
+## Rebuilds one surface with welded vertices and averaged normals. The Kenney
+## crowns ship flat-shaded, which made every tree a faceted gem beside the
+## satin, rounded buildings and pillowy clouds. Smooth normals turn them into
+## soft sculpted crowns that share the toy-box shading.
+func _smooth_foliage_surface(mesh: ArrayMesh, surface_index: int, variant: String) -> void:
+	var arrays := mesh.surface_get_arrays(surface_index)
+	var source_vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var source_normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var source_indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	if source_indices.is_empty():
+		for index in source_vertices.size():
+			source_indices.append(index)
+	var welded := {}
+	var vertices := PackedVector3Array()
+	var remap := PackedInt32Array()
+	remap.resize(source_vertices.size())
+	for index in source_vertices.size():
+		var key := source_vertices[index].snapped(Vector3.ONE * 0.0005)
+		if not welded.has(key):
+			welded[key] = vertices.size()
+			vertices.append(source_vertices[index])
+		remap[index] = int(welded[key])
+	var normals := PackedVector3Array()
+	normals.resize(vertices.size())
+	var indices := PackedInt32Array()
+	for triangle in range(0, source_indices.size() - 2, 3):
+		var a_source := source_indices[triangle]
+		var a := remap[a_source]
+		var b := remap[source_indices[triangle + 1]]
+		var c := remap[source_indices[triangle + 2]]
+		indices.append_array(PackedInt32Array([a, b, c]))
+		var face := (vertices[b] - vertices[a]).cross(vertices[c] - vertices[a])
+		if not source_normals.is_empty() and face.dot(source_normals[a_source]) < 0.0:
+			face = -face
+		normals[a] += face
+		normals[b] += face
+		normals[c] += face
+	for index in normals.size():
+		normals[index] = normals[index].normalized() if normals[index].length_squared() > 0.0 else Vector3.UP
+	if variant != "tree_pine":
+		FoliageGeometry.add_clusters(vertices, normals, indices, variant)
+	var material := mesh.surface_get_material(surface_index)
+	var rebuilt := []
+	rebuilt.resize(Mesh.ARRAY_MAX)
+	rebuilt[Mesh.ARRAY_VERTEX] = vertices
+	rebuilt[Mesh.ARRAY_NORMAL] = normals
+	rebuilt[Mesh.ARRAY_INDEX] = indices
+	# Replace the surface in place while keeping the surface order stable.
+	var surfaces := []
+	for existing in mesh.get_surface_count():
+		if existing == surface_index:
+			surfaces.append([rebuilt, material])
+		else:
+			surfaces.append([
+				mesh.surface_get_arrays(existing),
+				mesh.surface_get_material(existing),
+			])
+	mesh.clear_surfaces()
+	for surface: Array in surfaces:
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, surface[0])
+		mesh.surface_set_material(mesh.get_surface_count() - 1, surface[1])
 
 
 func _is_kenney_foliage_green(color: Color) -> bool:
@@ -6434,8 +7413,13 @@ func _make_rotated_box(
 	is_obstacle := false,
 	visual_material: Material = null
 ) -> StaticBody3D:
+	var suppressed := _suppress_parcel_registration
+	_suppress_parcel_registration = true
 	var body := _make_box(node_name, at, size, color, is_obstacle, visual_material)
+	_suppress_parcel_registration = suppressed
 	body.rotation.y = rotation_y
+	if is_obstacle:
+		_register_box_parcel(at, size, rotation_y)
 	return body
 
 
@@ -6457,6 +7441,7 @@ func _make_box(
 			at.z,
 			Vector2(size.x, size.z).length() * 0.52
 		))
+		_register_box_parcel(at, size, 0.0)
 	var shape := BoxShape3D.new()
 	shape.size = size
 	var collision := CollisionShape3D.new()
@@ -6649,6 +7634,10 @@ func _is_textured_surface_color(color: Color) -> bool:
 		color.is_equal_approx(ASPHALT)
 		or color.is_equal_approx(COBBLE)
 		or color.is_equal_approx(SIDEWALK)
+		or color.is_equal_approx(CYCLE_RED)
+		or color.is_equal_approx(MARKING)
+		or color.is_equal_approx(COBBLE.lightened(0.08))
+		or color.is_equal_approx(PALE_COBBLE)
 	)
 
 
@@ -6659,6 +7648,12 @@ func _road_material(color: Color) -> ShaderMaterial:
 		return _road_material_cache[key]
 	var material := ShaderMaterial.new()
 	material.shader = ROAD_SURFACE_SHADER
+	var paving := (
+		color.is_equal_approx(COBBLE)
+		or color.is_equal_approx(COBBLE.lightened(0.08))
+		or color.is_equal_approx(PALE_COBBLE)
+	)
+	material.set_shader_parameter("paving", 2 if paving else (1 if color.is_equal_approx(SIDEWALK) else 0))
 	material.set_shader_parameter("base_color", color)
 	material.set_shader_parameter("roughness", 0.72 if is_asphalt else 0.6)
 	_road_material_cache[key] = material
@@ -6749,7 +7744,11 @@ func _prepare_smooth_road_surface() -> void:
 			var z := TERRAIN_MIN_Z + iz * TERRAIN_CELL_SIZE
 			var index := iz * TERRAIN_WIDTH + ix
 			heights[index] = ground_height_at(x, z)
-			if _natural_ground_height_at(x, z) <= WATER_LEVEL + 0.1:
+			# Open sea under a coast road is graded into an embankment and must
+			# be smoothed with the road; cut channels stay untouched.
+			if heights[index] <= WATER_LEVEL + 0.1 or (
+				_natural_ground_height_at(x, z) <= WATER_LEVEL + 0.1 and _is_cut_channel(x, z)
+			):
 				continue
 			var clearance := road_surface_clearance_at(Vector3(x, 0.0, z))
 			influence[index] = 1.0 - smoothstep(3.0, 12.0, clearance)
@@ -6806,8 +7805,8 @@ func _prepare_smooth_road_surface() -> void:
 		heights = leveled
 	# Bound the gradient on the shared terrain triangles. Bounding both grid
 	# axes by max_grade/sqrt(2) also bounds diagonally aligned roads.
-	var axis_delta := TERRAIN_CELL_SIZE * 0.12 / sqrt(2.0)
-	for iteration in 100:
+	var axis_delta := TERRAIN_CELL_SIZE * _road_surface_max_grade() / sqrt(2.0)
+	for iteration in 160:
 		var largest_excess := 0.0
 		for iz in range(1, TERRAIN_DEPTH - 1):
 			for ix in range(1, TERRAIN_WIDTH - 1):
@@ -6827,7 +7826,33 @@ func _prepare_smooth_road_surface() -> void:
 					largest_excess = maxf(largest_excess, excess)
 		if largest_excess < 0.0005:
 			break
+	# The grade cap leaves piecewise-linear crests and dips between cells,
+	# felt as small jolts. A few averaging passes over the road cells round
+	# those vertices off; averaging never steepens the steepest slope.
+	for iteration in 6:
+		var softened := heights.duplicate()
+		for iz in range(1, TERRAIN_DEPTH - 1):
+			for ix in range(1, TERRAIN_WIDTH - 1):
+				var index := iz * TERRAIN_WIDTH + ix
+				if influence[index] < 0.99:
+					continue
+				var total := heights[index] * 4.0
+				var weight := 4.0
+				for neighbor in [index - 1, index + 1, index - TERRAIN_WIDTH, index + TERRAIN_WIDTH]:
+					if influence[neighbor] < 0.5 or heights[neighbor] <= WATER_LEVEL + 0.1:
+						continue
+					total += heights[neighbor]
+					weight += 1.0
+				softened[index] = total / weight
+		heights = softened
+	_fill_bridge_approach_hollows(heights)
 	_smooth_road_heights = heights
+
+
+## Levels with long switchbacks override this: the inside lane of a curve is
+## shorter than the centreline, so it climbs steeper than the cap itself.
+func _road_surface_max_grade() -> float:
+	return ROAD_SURFACE_MAX_GRADE
 
 
 func _height_from_grid(heights: PackedFloat32Array, x: float, z: float) -> float:

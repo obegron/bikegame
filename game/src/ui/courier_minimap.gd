@@ -179,8 +179,10 @@ func _draw_roads(map_rect: Rect2) -> void:
 		],
 		[
 			Vector3(152.0, 0.0, -82.0),
-			Vector3(170.0, 0.0, -80.0),
-			Vector3(186.0, 0.0, -94.0),
+			Vector3(163.0, 0.0, -78.0),
+			Vector3(173.0, 0.0, -62.0),
+			Vector3(181.0, 0.0, -58.0),
+			Vector3(191.0, 0.0, -58.0),
 		],
 	]
 	for road_points in curved_roads:
@@ -301,12 +303,14 @@ func _draw_route(map_rect: Rect2) -> void:
 			has_target = true
 	if not has_target:
 		return
+	var dropoff: bool = order != null and order.state == DeliveryOrder.State.TO_DROPOFF
+	var color := Color("72f0cd") if dropoff else ROUTE_COLOR
 	var rider_point := world_to_map(player.global_position, map_rect)
 	var target_point := world_to_map(target, map_rect)
 	draw_line(rider_point, target_point, Color(0.08, 0.1, 0.12, 0.7), 5.0, true)
-	draw_line(rider_point, target_point, ROUTE_COLOR, 2.5, true)
+	draw_line(rider_point, target_point, color, 2.5, true)
 	draw_circle(target_point, 7.5, Color(0.06, 0.08, 0.09, 0.92))
-	draw_circle(target_point, 5.0, ROUTE_COLOR)
+	draw_circle(target_point, 5.0, color)
 	draw_circle(target_point, 2.0, Color("fff4bf"))
 
 

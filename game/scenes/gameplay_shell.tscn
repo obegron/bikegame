@@ -24,6 +24,7 @@
 background_mode = 1
 background_color = Color(0.44, 0.71, 0.83, 1)
 ambient_light_source = 3
+ambient_light_sky_contribution = 0.45
 ambient_light_color = Color(0.82, 0.86, 0.82, 1)
 ambient_light_energy = 0.26
 tonemap_mode = 3
@@ -32,11 +33,14 @@ adjustment_enabled = true
 adjustment_contrast = 1.06
 adjustment_saturation = 1.01
 ssao_enabled = true
-ssao_radius = 1.25
-ssao_intensity = 1.65
+ssao_radius = 0.8
+ssao_intensity = 1.35
+ssao_power = 1.35
+ssao_detail = 0.6
+ssao_light_affect = 0.15
 glow_enabled = true
 glow_intensity = 0.18
-glow_bloom = 0.02
+glow_bloom = 0.0
 glow_hdr_threshold = 1.6
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape_player"]
@@ -67,12 +71,21 @@ script = ExtResource("2_city")
 environment = SubResource("Environment_city")
 
 [node name="Sun" type="DirectionalLight3D" parent="."]
-rotation_degrees = Vector3(-55, -25, 0)
+rotation_degrees = Vector3(-43, 42, 0)
 light_energy = 1.0
-light_angular_distance = 2.0
+light_angular_distance = 0.0
+shadow_blur = 1.65
 light_cull_mask = 3
 shadow_enabled = true
-shadow_opacity = 0.88
+shadow_opacity = 0.83
+shadow_bias = 0.06
+shadow_normal_bias = 1.0
+directional_shadow_max_distance = 94.0
+directional_shadow_split_1 = 0.12
+directional_shadow_split_2 = 0.30
+directional_shadow_split_3 = 0.59
+directional_shadow_blend_splits = true
+directional_shadow_fade_start = 0.8
 
 [node name="InputAdapter" type="Node" parent="."]
 script = ExtResource("3_input")

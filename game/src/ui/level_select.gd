@@ -12,6 +12,14 @@ const LEVEL_SCENES := {
 
 func _ready() -> void:
 	_connect_level_buttons()
+	for button: Button in [_caledonian_button, _monaco_button]:
+		var preview := button.get_node("../View") as TextureRect
+		button.mouse_entered.connect(button.grab_focus)
+		preview.mouse_entered.connect(button.grab_focus)
+		preview.gui_input.connect(_preview_input.bind(button))
+		button.focus_entered.connect(_highlight.bind(preview, true))
+		button.focus_exited.connect(_highlight.bind(preview, false))
+		preview.modulate = Color("aac2cc")
 	_focus_default_level()
 	queue_redraw()
 
@@ -47,48 +55,25 @@ func _unhandled_input(event: InputEvent) -> void:
 		start_level("monaco")
 
 
+func _preview_input(event: InputEvent, button: Button) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if not button.disabled:
+			button.pressed.emit()
+
+
+func _highlight(preview: TextureRect, selected: bool) -> void:
+	var tint := Color.WHITE if selected else Color("aac2cc")
+	create_tween().tween_property(preview, "modulate", tint, 0.16)
+
+
 func _draw() -> void:
-	var viewport_size := size
-	# A restrained Mediterranean horizon behind the cards gives the menu a
-	# sense of place without loading either expensive procedural city.
-	draw_rect(Rect2(Vector2.ZERO, viewport_size), Color("142a3d"))
-	draw_colored_polygon(
-		PackedVector2Array([
-			Vector2(0.0, viewport_size.y * 0.56),
-			Vector2(viewport_size.x * 0.15, viewport_size.y * 0.43),
-			Vector2(viewport_size.x * 0.29, viewport_size.y * 0.5),
-			Vector2(viewport_size.x * 0.47, viewport_size.y * 0.35),
-			Vector2(viewport_size.x * 0.65, viewport_size.y * 0.46),
-			Vector2(viewport_size.x * 0.82, viewport_size.y * 0.32),
-			Vector2(viewport_size.x, viewport_size.y * 0.43),
-			Vector2(viewport_size.x, viewport_size.y * 0.72),
-			Vector2(0.0, viewport_size.y * 0.72),
-		]),
-		Color("4f665c")
-	)
-	draw_rect(
-		Rect2(
-			Vector2(0.0, viewport_size.y * 0.7),
-			Vector2(viewport_size.x, viewport_size.y * 0.3)
-		),
-		Color("245b78")
-	)
-	for index in 10:
-		var building_width := viewport_size.x / 16.0
-		var x := float(index) * viewport_size.x / 9.0 - building_width * 0.5
-		var height := 35.0 + float((index * 29) % 72)
-		draw_rect(
-			Rect2(
-				Vector2(x, viewport_size.y * 0.7 - height),
-				Vector2(building_width, height)
-			),
-			Color("c8aa82").lerp(Color("d7d4c7"), float(index % 3) * 0.32)
-		)
-	for wave_index in 6:
-		var wave_y := viewport_size.y * 0.76 + float(wave_index) * 28.0
-		draw_line(
-			Vector2(0.0, wave_y),
-			Vector2(viewport_size.x, wave_y - 7.0),
-			Color(0.48, 0.77, 0.86, 0.2),
-			2.0
-		)
+	draw_rect(Rect2(Vector2.ZERO, size), Color("102b38"))
+	# Contours around two off-screen hilltops frame the island photographs.
+	for origin in [Vector2.ZERO, size]:
+		for band in range(1, 25):
+			var contour := PackedVector2Array()
+			for i in 121:
+				var angle := TAU * i / 120.0
+				var radius := band * 26.0 + 29.0 * sin(angle * 4 + band * 0.16)
+				contour.append(origin + Vector2.from_angle(angle) * radius)
+			draw_polyline(contour, Color("72f0cd", 0.07), 1.4, true)

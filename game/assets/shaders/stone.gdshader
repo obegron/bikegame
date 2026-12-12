@@ -1,12 +1,21 @@
 shader_type spatial;
-render_mode diffuse_burley, specular_schlick_ggx;
+uniform vec4 base_color : source_color;
+uniform float roughness = 0.76;
+varying vec3 local;
+varying vec3 face;
 
-// Painted toy finish: broad color and real highlights, without surface grit.
-uniform vec4 base_color : source_color = vec4(0.6, 0.6, 0.6, 1.0);
-uniform float roughness : hint_range(0.0, 1.0) = 0.62;
+void vertex() {
+	local = VERTEX;
+	face = NORMAL;
+}
 
 void fragment() {
-	ALBEDO = base_color.rgb;
+	vec2 cell = vec2(abs(face.x) > abs(face.z) ? local.z : local.x, local.y) / vec2(0.83,0.39);
+	float width = max(fwidth(cell.x), fwidth(cell.y));
+	cell.x += fract(floor(cell.y) * 0.617);
+	float tint = fract(dot(floor(cell), vec2(0.377,0.761)));
+	float mortar = 1.0 - smoothstep(0.015,0.07+width,min(fract(cell.x),fract(cell.y)));
+	float fade = (1.0 - smoothstep(0.15,0.6,width)) * (1.0 - abs(face.y));
+	ALBEDO = base_color.rgb * mix(1.0,0.86 + tint*0.22 - mortar*0.24,fade);
 	ROUGHNESS = roughness;
-	SPECULAR = 0.35;
 }

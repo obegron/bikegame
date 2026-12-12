@@ -42,7 +42,7 @@ func _ready() -> void:
 	_make_monaco_roads()
 	_make_monaco_junctions()
 	_road_plan_only = false
-	_grade_monaco_road_network(0.125)
+	_grade_monaco_road_network(0.105)
 	_prepare_smooth_road_surface()
 	_make_terrain()
 	_make_surrounding_ocean()
@@ -66,6 +66,10 @@ func _ready() -> void:
 	_make_larvotto_beach()
 	_make_monaco_route_landmarks()
 	_make_monaco_circuit_details()
+	_garden_material = _material(Color.WHITE)
+	_garden_material.vertex_color_use_as_albedo = true
+	_garden_material.vertex_color_is_srgb = true
+	_garden_material.roughness = 0.82
 	_make_monaco_palms()
 	_make_monaco_hillside_gardens()
 	_make_batched_mediterranean_planting()
@@ -87,6 +91,18 @@ func _process(delta: float) -> void:
 	_world_motion_time += delta
 	_update_distant_boats()
 	_update_marina_yachts()
+
+
+func _bridge_specs() -> Array:
+	# Monaco's crossings are tunnels and viaduct roads, not Caledonian bridges.
+	return []
+
+
+func _is_cut_channel(x: float, z: float) -> bool:
+	# Port Hercule is a dredged basin with quay walls; roads beside it must
+	# never be graded out over the water the way open-sea coast roads are.
+	var harbour_width := 72.0 + smoothstep(44.0, 116.0, z) * 11.0
+	return z > 44.0 and absf(x) < harbour_width + 0.5
 
 
 func _natural_ground_height_at(x: float, z: float) -> float:
@@ -209,7 +225,7 @@ func _monaco_road_paths() -> Array[Dictionary]:
 			"name": "Port Hercule waterfront",
 			"width": 10.0,
 			"points": [
-				Vector3(-88.0, 0.0, 112.0),
+				Vector3(-90.5, 0.0, 112.0),
 				Vector3(-94.0, 0.0, 78.0),
 				Vector3(-86.0, 0.0, 47.0),
 				Vector3(-58.0, 0.0, 30.0),
@@ -217,7 +233,7 @@ func _monaco_road_paths() -> Array[Dictionary]:
 				Vector3(58.0, 0.0, 30.0),
 				Vector3(86.0, 0.0, 47.0),
 				Vector3(94.0, 0.0, 78.0),
-				Vector3(88.0, 0.0, 112.0),
+				Vector3(90.5, 0.0, 112.0),
 			],
 		},
 		{
@@ -244,7 +260,8 @@ func _monaco_road_paths() -> Array[Dictionary]:
 				Vector3(0.0, 0.0, -96.0),
 				Vector3(70.0, 0.0, -86.0),
 				Vector3(135.0, 0.0, -58.0),
-				Vector3(170.0, 0.0, -30.0),
+				Vector3(165.0, 0.0, -55.0),
+				Vector3(178.0, 0.0, -40.0),
 				Vector3(158.0, 0.0, -22.0),
 			],
 		},
@@ -252,11 +269,11 @@ func _monaco_road_paths() -> Array[Dictionary]:
 			"name": "Western switchbacks",
 			"width": 8.5,
 			"points": [
-				Vector3(-88.0, 0.0, 112.0),
+				Vector3(-90.5, 0.0, 112.0),
 				Vector3(-132.0, 0.0, 82.0),
-				Vector3(-103.0, 0.0, 56.0),
+				Vector3(-108.0, 0.0, 57.0),
 				Vector3(-150.0, 0.0, 32.0),
-				Vector3(-138.0, 0.0, 3.0),
+				Vector3(-148.0, 0.0, 3.0),
 				Vector3(-158.0, 0.0, -22.0),
 				Vector3(-185.0, 0.0, -35.0),
 			],
@@ -265,9 +282,9 @@ func _monaco_road_paths() -> Array[Dictionary]:
 			"name": "Eastern switchbacks",
 			"width": 8.5,
 			"points": [
-				Vector3(88.0, 0.0, 112.0),
+				Vector3(90.5, 0.0, 112.0),
 				Vector3(132.0, 0.0, 82.0),
-				Vector3(104.0, 0.0, 56.0),
+				Vector3(109.0, 0.0, 56.0),
 				Vector3(145.0, 0.0, 32.0),
 				Vector3(168.0, 0.0, 10.0),
 				Vector3(158.0, 0.0, -22.0),
@@ -303,7 +320,7 @@ func _monaco_road_paths() -> Array[Dictionary]:
 			"width": 9.0,
 			"points": [
 				Vector3(42.0, 0.0, -46.0),
-				Vector3(72.0, 0.0, -35.0),
+				Vector3(69.0, 0.0, -47.0),
 				Vector3(91.0, 0.0, -43.0),
 				Vector3(116.0, 0.0, -38.0),
 				Vector3(138.0, 0.0, -18.0),
@@ -325,7 +342,7 @@ func _monaco_road_paths() -> Array[Dictionary]:
 			"name": "Larvotto beach loop",
 			"width": 9.0,
 			"points": [
-				Vector3(88.0, 0.0, 112.0),
+				Vector3(90.5, 0.0, 112.0),
 				Vector3(126.0, 0.0, 116.0),
 				Vector3(171.0, 0.0, 110.0),
 				Vector3(196.0, 0.0, 84.0),
@@ -340,7 +357,7 @@ func _monaco_road_paths() -> Array[Dictionary]:
 			"name": "Island circumferential route",
 			"width": 8.0,
 			"points": [
-				Vector3(-88.0, 0.0, 112.0),
+				Vector3(-90.5, 0.0, 112.0),
 				# Keep the western harbour connection inside the irregular
 				# coastline. The former 122 m arc crossed the open harbour
 				# mouth and produced a submerged road ribbon.
@@ -370,9 +387,8 @@ func _monaco_road_paths() -> Array[Dictionary]:
 				Vector3(211.0, 0.0, -7.0),
 				Vector3(214.0, 0.0, 29.0),
 				Vector3(216.0, 0.0, 58.0),
-				Vector3(210.0, 0.0, 80.0),
-				Vector3(188.0, 0.0, 101.0),
-				Vector3(171.0, 0.0, 110.0),
+				Vector3(210.0, 0.0, 75.0),
+				Vector3(196.0, 0.0, 84.0),
 			],
 		},
 	]
@@ -493,13 +509,15 @@ func _monaco_junction_positions() -> Array[Vector3]:
 
 
 func _make_monaco_junctions() -> void:
-	for index in _monaco_junction_positions().size():
-		var position := _monaco_junction_positions()[index]
+	var junctions := _monaco_junction_positions()
+	for index in junctions.size():
+		var position := junctions[index]
 		# A broad final asphalt pass covers the wedges produced where several
 		# curved ribbons overlap. The matching clearance disc also forces all
 		# later props beyond the complete junction, not merely beyond one lane.
 		_register_road_corridor(position, position, 19.4, 15.2)
 		if _road_plan_only:
+			_junction_clearings.append(Vector3(position.x, position.z, 8.5))
 			continue
 		var sidewalk := _make_terrain_disc(
 			"Monaco junction sidewalk %02d" % index,
@@ -513,7 +531,7 @@ func _make_monaco_junctions() -> void:
 			position,
 			7.6,
 			ASPHALT,
-			0.215
+			ROAD_Y
 		)
 		sidewalk.add_to_group("monaco_road_junction")
 		roadway.add_to_group("monaco_road_junction")
@@ -540,7 +558,7 @@ func _grade_monaco_road_network(maximum_grade: float) -> void:
 			float(node_heights[point]) / float(node_samples[point])
 		)
 
-	for _iteration in 320:
+	for _iteration in 3000:
 		var largest_excess := 0.0
 		for corridor: Dictionary in _road_corridors:
 			var from: Vector2 = corridor.from
@@ -671,6 +689,38 @@ func _make_retaining_wall_segment(from: Vector3, to: Vector3) -> void:
 		_stone_material(MONACO_STONE)
 	)
 	wall.add_to_group("monaco_retaining_wall")
+	# Coping and pilasters break the long blank slab into readable masonry,
+	# matching the trimmed facades and quay walls elsewhere.
+	var length := Vector2(delta.x, delta.z).length()
+	var yaw := atan2(delta.x, delta.z)
+	var base_y := minf(ground_from, ground_to)
+	var along := Vector3(delta.x, 0.0, delta.z).normalized()
+	_add_wall_trim(
+		Vector3(midpoint.x, base_y + wall_height + 0.1, midpoint.z),
+		Vector3(1.05, 0.22, length + 0.3),
+		yaw,
+		MONACO_STONE.lightened(0.22)
+	)
+	var pilaster_count := maxi(2, int(length / 4.5))
+	for index in pilaster_count + 1:
+		var offset := (float(index) / float(pilaster_count) - 0.5) * (length - 0.6)
+		var at := midpoint + along * offset
+		_add_wall_trim(
+			Vector3(at.x, base_y + wall_height * 0.5, at.z),
+			Vector3(1.0, wall_height, 0.55),
+			yaw,
+			MONACO_STONE.lightened(0.1)
+		)
+
+
+func _add_wall_trim(at: Vector3, size: Vector3, yaw: float, color: Color) -> void:
+	var trim := MeshInstance3D.new()
+	trim.name = "Retaining wall trim"
+	trim.mesh = ToyGeometry.rounded_box(size)
+	trim.position = at
+	trim.rotation.y = yaw
+	trim.material_override = _stone_material(color)
+	add_child(trim)
 
 
 func _shift_segment_beyond_road(
@@ -796,7 +846,17 @@ func _make_monaco_infill() -> void:
 			var depth := 6.0 + float((candidate_index * 3) % 4) * 0.6
 			var height := 9.5 + float((candidate_index * 7) % 8)
 			var radius := Vector2(width, depth).length() * 0.5
-			if not _monaco_parcel_is_clear(position, radius):
+			var yaw := float((candidate_index % 7) - 3) * 0.04
+			# Exact footprint test against every registered building, so a
+			# narrow row house never ends up shoulder to shoulder with a villa.
+			var parcel := _house_parcel_polygon(
+				Vector3(position.x, 0.0, position.y),
+				width * 0.5 + 0.9,
+				depth * 0.5 + 0.9,
+				depth * 0.5 + 0.9,
+				yaw
+			)
+			if not _monaco_parcel_is_clear(position, radius) or not _parcel_is_free(parcel):
 				candidate_index += 1
 				continue
 			var style := (
@@ -860,7 +920,7 @@ func _monaco_parcel_is_clear(at: Vector2, footprint_radius: float) -> bool:
 		# scaling it back approximates separating the actual wall faces while
 		# the generated audit performs an exact polygon intersection afterward.
 		if at.distance_to(existing_center) < (
-			(footprint_radius + existing_radius) * 0.82 + 0.65
+			(footprint_radius + existing_radius) * 0.86 + 2.4
 		):
 			return false
 	return true
@@ -884,9 +944,7 @@ func _queue_monaco_facade_box(
 
 
 func _flush_monaco_facade_batches() -> void:
-	var window_material := _material(Color("294d60"))
-	window_material.metallic = 0.18
-	window_material.roughness = 0.27
+	var window_material := _joinery_material(true, false)
 	var tower_blue := _material(Color("315d70"))
 	tower_blue.metallic = 0.42
 	tower_blue.roughness = 0.2
@@ -899,12 +957,12 @@ func _flush_monaco_facade_batches() -> void:
 		"trim": [_material(Color("eee4ce")), 125.0],
 		"rail": [_material(Color("354442")), 105.0],
 		"planter": [_material(Color("8f5140")), 80.0],
-		"window": [window_material, 120.0],
+		"window": [window_material, 215.0],
 		"shutter_green": [_material(Color("328e88")), 105.0],
 		"shutter_plum": [_material(Color("9266a0")), 105.0],
 		"awning_red": [_material(Color("e76855")), 95.0],
 		"awning_green": [_material(Color("239e97")), 95.0],
-		"door": [_material(Color("49372f")), 90.0],
+		"door": [_joinery_material(true, true), 90.0],
 		"tower_glass_blue": [tower_blue, 160.0],
 		"tower_glass_grey": [tower_grey, 160.0],
 	}
@@ -1037,66 +1095,68 @@ func _make_monaco_residence(
 	var shutter_category := (
 		"shutter_green" if variant % 2 == 0 else "shutter_plum"
 	)
+	# Spread windows evenly across the whole frontage instead of clustering a
+	# fixed two or three in the middle. The outermost shutters keep a margin
+	# from the corners and the pitch never lets neighbouring shutters touch.
+	var window_size := Vector3(1.2, 1.6, 0.08)
+	var front_span := maxf(size.x - 2.6, 2.4)
+	var front_count := clampi(1 + int(front_span / 3.0), 2, 7)
+	var front_xs: Array[float] = []
+	for index in front_count:
+		front_xs.append(
+			(float(index) / float(front_count - 1) - 0.5) * front_span
+		)
+	var side_span := maxf(size.z - 2.4, 0.0)
+	var side_count := clampi(1 + int(side_span / 3.0), 1, 4)
+	var side_zs: Array[float] = []
+	for index in side_count:
+		side_zs.append(
+			0.0 if side_count == 1
+			else (float(index) / float(side_count - 1) - 0.5) * side_span
+		)
+	var door_half_width := 0.725
 	for floor_index in floors:
 		var floor_y := -size.y * 0.5 + 2.0 + float(floor_index) * 3.0
 		if floor_y > size.y * 0.5 - 1.0:
 			continue
-		if district_style == "Belle Epoque":
+		var sill_y := floor_y - window_size.y * 0.5
+		# Balconies start on the first upper storey: a slab level with the
+		# window sills and a low rail, so the glazing reads above it rather than
+		# being sliced through the middle.
+		if district_style == "Belle Epoque" and floor_index > 0:
 			_queue_monaco_facade_box(
 				"trim",
 				building,
-				Vector3(0.0, floor_y - 0.55, size.z * 0.5 + 0.38),
-				Vector3(size.x * 0.76, 0.15, 0.9)
+				Vector3(0.0, sill_y - 0.08, size.z * 0.5 + 0.45),
+				Vector3(size.x * 0.82, 0.15, 0.9)
 			)
 			_queue_monaco_facade_box(
 				"rail",
 				building,
-				Vector3(0.0, floor_y - 0.19, size.z * 0.5 + 0.81),
-				Vector3(size.x * 0.74, 0.54, 0.06)
+				Vector3(0.0, sill_y + 0.27, size.z * 0.5 + 0.86),
+				Vector3(size.x * 0.8, 0.55, 0.06)
 			)
-			if floor_index == 0 or (floor_index + variant) % 3 == 0:
-				for planter_x in [-size.x * 0.26, 0.0, size.x * 0.26]:
+			if (floor_index + variant) % 3 == 0:
+				for planter_x: float in front_xs:
 					_queue_monaco_facade_box(
 						"planter",
 						building,
-						Vector3(
-							planter_x,
-							floor_y - 0.05,
-							size.z * 0.5 + 0.86
-						),
+						Vector3(planter_x, sill_y + 0.66, size.z * 0.5 + 0.86),
 						Vector3(1.1, 0.23, 0.27)
 					)
-		var window_count := 2 if size.x < 16.0 else 3
-		for window_index in window_count:
-			var window_x := (
-				(float(window_index) - float(window_count - 1) * 0.5)
-				* size.x * (0.31 if window_count == 2 else 0.24)
-			)
+		for window_x: float in front_xs:
+			# Keep the ground-floor frontage clear around the entrance.
+			if (
+				floor_index == 0
+				and absf(window_x) < door_half_width + window_size.x * 0.5 + 0.5
+			):
+				continue
 			_queue_monaco_facade_box(
 				"window",
 				building,
-				Vector3(
-					window_x,
-					floor_y,
-					size.z * 0.5 + 0.06
-				),
-				Vector3(1.3, 1.52, 0.08)
+				Vector3(window_x, floor_y, size.z * 0.5 + 0.06),
+				window_size
 			)
-			# Rear elevations are visible from the climbing roads and the new
-			# coastal circuit. Varying rather than cloning every rear frontage
-			# gives that view a real window rhythm without submitting another
-			# full city's worth of tiny geometry.
-			if variant % 3 == 0:
-				_queue_monaco_facade_box(
-					"window",
-					building,
-					Vector3(
-						-window_x,
-						floor_y,
-						-size.z * 0.5 - 0.06
-					),
-					Vector3(1.3, 1.52, 0.08)
-				)
 			for shutter_side in [-1.0, 1.0]:
 				_queue_monaco_facade_box(
 					shutter_category,
@@ -1106,7 +1166,25 @@ func _make_monaco_residence(
 						floor_y,
 						size.z * 0.5 + 0.075
 					),
-					Vector3(0.34, 1.58, 0.07)
+					Vector3(0.34, window_size.y + 0.06, 0.07)
+				)
+			# Rear elevations face the climbing roads and coastal circuit, so
+			# every house gets the same rhythm there (plain glazing, no
+			# shutters, to keep the instance count reasonable).
+			_queue_monaco_facade_box(
+				"window",
+				building,
+				Vector3(-window_x, floor_y, -size.z * 0.5 - 0.06),
+				window_size
+			)
+		# Gable ends were blank slabs; give them windows on the same storeys.
+		for side in [-1.0, 1.0]:
+			for window_z: float in side_zs:
+				_queue_monaco_facade_box(
+					"window",
+					building,
+					Vector3(side * (size.x * 0.5 + 0.06), floor_y, window_z),
+					Vector3(window_size.z, window_size.y, window_size.x)
 				)
 	# Cornices and striped awnings make the Belle Époque frontage readable at
 	# riding speed, while ochre Le Rocher houses stay tighter and plainer.
@@ -1121,7 +1199,8 @@ func _make_monaco_residence(
 			_queue_monaco_facade_box(
 				"awning_red" if variant % 2 == 0 else "awning_green",
 				building,
-				Vector3(0.0, -size.y * 0.5 + 2.35, size.z * 0.5 + 0.68),
+				# Above the ground-floor glazing, not across it.
+				Vector3(0.0, -size.y * 0.5 + 3.1, size.z * 0.5 + 0.68),
 				Vector3(size.x * 0.42, 0.15, 1.35),
 				Vector3(-0.18, 0.0, 0.0)
 			)
@@ -1690,10 +1769,20 @@ func _make_monaco_route_landmarks() -> void:
 			marker
 		)
 		plaque.add_to_group("roadside_route_sign")
+		for side in [-1.0, 1.0]:
+			var foot := plaque.basis.x * float(side) * 1.09
+			var base := ground_height_at(sign_at.x + foot.x, sign_at.z + foot.z) - ground - 0.22
+			var post := CylinderMesh.new()
+			post.top_radius = 0.065
+			post.bottom_radius = 0.09
+			post.radial_segments = 12
+			post.height = 1.65 - base
+			_add_visual_mesh("Plaque support", post, foot + Vector3.UP * (base + post.height * 0.5),
+				_material(Color("334a53")), Vector3.ZERO, marker)
 		var label := Label3D.new()
 		label.name = "Corner name"
 		label.text = landmark_name.to_upper()
-		label.position = Vector3(0.0, 1.72, 0.09)
+		label.position = plaque.position + plaque.basis.z * 0.095
 		label.rotation.y = plaque.rotation.y
 		label.font_size = 32
 		label.pixel_size = 0.009
@@ -1718,20 +1807,28 @@ func _make_monaco_circuit_details() -> void:
 	for road: Dictionary in selected_paths:
 		var points: Array[Vector3] = []
 		points.assign(road.points)
+		points = _fillet_road_path(points)
 		var half_width := float(road.width) * 0.5
 		for index in points.size() - 1:
-			var curb_segment: Array[Vector3] = [
-				points[index],
-				points[index + 1],
-			]
+			# Use the same miter as the sidewalk so alternating curb pieces
+			# share their end edges, even on the inside of the hairpin.
+			var curb_start := _ribbon_join_side(points, index)
+			var curb_end := _ribbon_join_side(points, index + 1)
 			for side in [-1.0, 1.0]:
-				_make_terrain_ribbon(
-					"Monaco red-white curb %03d" % curb_count,
-					_sample_polyline(curb_segment, 2.2),
-					0.42,
-					side * (half_width + 0.18),
-					Color("d8584d") if (index + int(side)) % 2 == 0 else Color("eee6d4"),
-					0.195
+				var inner := float(side) * half_width
+				var outer := float(side) * (half_width + 0.42)
+				var corners: Array[Vector2] = []
+				for vertex: Vector3 in [
+					points[index] + curb_start * inner,
+					points[index] + curb_start * outer,
+					points[index + 1] + curb_end * outer,
+					points[index + 1] + curb_end * inner,
+				]:
+					corners.append(Vector2(vertex.x, vertex.z))
+				_make_terrain_polygon(
+					"Monaco red-white curb %03d" % curb_count, corners,
+					Color("d8584d") if index % 2 == 0 else Color("eee6d4"),
+					EDGE_Y - 0.006
 				)
 				curb_count += 1
 			if index % 2 != 0 or String(road.name) != "Fairmont hairpin":
@@ -2358,46 +2455,27 @@ func _make_parked_sports_car(
 	var ground := ground_height_at(at.x, at.z)
 	var car := Node3D.new()
 	car.name = "Parked Monaco sports car %02d" % index
-	car.position = Vector3(at.x, ground + 0.36, at.z)
+	car.position = Vector3(at.x, ground, at.z)
 	var road_direction := road_anchor - at
 	car.rotation.y = atan2(road_direction.x, road_direction.z) + PI * 0.5
 	car.add_to_group("monaco_parked_car")
 	add_child(car)
-	var body_mesh := BoxMesh.new()
-	body_mesh.size = Vector3(1.72, 0.54, 3.75)
-	_add_visual_mesh(
-		"Low sports car body",
-		body_mesh,
-		Vector3.ZERO,
-		_material(color),
-		Vector3.ZERO,
-		car
-	)
-	var cabin_mesh := BoxMesh.new()
-	cabin_mesh.size = Vector3(1.38, 0.55, 1.65)
-	_add_visual_mesh(
-		"Dark sports car cabin",
-		cabin_mesh,
-		Vector3(0.0, 0.43, 0.15),
-		_material(Color("263942")),
-		Vector3.ZERO,
-		car
-	)
-	for wheel_x in [-0.91, 0.91]:
-		for wheel_z in [-1.22, 1.22]:
-			var wheel_mesh := CylinderMesh.new()
-			wheel_mesh.top_radius = 0.31
-			wheel_mesh.bottom_radius = 0.31
-			wheel_mesh.height = 0.18
-			wheel_mesh.radial_segments = 10
-			_add_visual_mesh(
-				"Sports car wheel",
-				wheel_mesh,
-				Vector3(wheel_x, -0.15, wheel_z),
-				_material(Color("202426")),
-				Vector3(0.0, 0.0, PI * 0.5),
-				car
-			)
+	var model := preload("res://assets/models/street_life/car.glb").instantiate()
+	model.scale = Vector3(1.0, 0.92, 1.13)
+	var paint := ShaderMaterial.new()
+	paint.shader = preload("res://assets/shaders/street_motion.gdshader")
+	paint.set_shader_parameter("axle", 0.98)
+	paint.set_shader_parameter("paint", color)
+	for mesh in model.find_children("*", "MeshInstance3D", true, false):
+		mesh.material_override = paint
+	car.add_child(model)
+
+
+var _cypress_mesh: ArrayMesh
+var _garden_material: StandardMaterial3D
+var _palm_trunk: ArrayMesh
+var _palm_crown: ArrayMesh
+var _frond_material: ShaderMaterial
 
 
 func _make_cypress_tree(at: Vector2, index: int) -> void:
@@ -2420,19 +2498,12 @@ func _make_cypress_tree(at: Vector2, index: int) -> void:
 		Vector3.ZERO,
 		tree
 	)
-	var crown_mesh := CylinderMesh.new()
-	crown_mesh.top_radius = 0.12
-	crown_mesh.bottom_radius = 1.05
-	crown_mesh.height = 5.6 + float(index % 3) * 0.45
-	crown_mesh.radial_segments = 10
-	_add_visual_mesh(
-		"Cypress crown",
-		crown_mesh,
-		Vector3(0.0, 3.8, 0.0),
-		_material(Color("315d42").lightened(float(index % 2) * 0.035)),
-		Vector3.ZERO,
-		tree
-	)
+	if _cypress_mesh == null:
+		_cypress_mesh = FoliageGeometry.profile(false)
+	var crown := _add_visual_mesh("Cypress crown", _cypress_mesh, Vector3.UP,
+		_garden_material, Vector3.ZERO, tree)
+	crown.scale.y = 5.6 + float(index % 3) * 0.45
+	tree.rotation.y = index * 1.73
 
 
 func _make_bougainvillea_cluster(at: Vector2, color: Color) -> void:
@@ -2502,34 +2573,14 @@ func _make_palm_tree(at: Vector2, index: int) -> void:
 	palm.rotation.y = float(index) * 0.91
 	palm.add_to_group("monaco_palm")
 	add_child(palm)
-	var trunk_mesh := CylinderMesh.new()
-	trunk_mesh.top_radius = 0.3
-	trunk_mesh.bottom_radius = 0.48
-	trunk_mesh.height = 5.8
-	trunk_mesh.radial_segments = 9
-	_add_visual_mesh(
-		"Palm trunk",
-		trunk_mesh,
-		Vector3(0.0, 2.9, 0.0),
-		_material(Color("8b6a45")),
-		Vector3.ZERO,
-		palm
-	)
-	var leaf_material := _material(Color("35a477"))
-	leaf_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	for frond_index in 9:
-		var angle := TAU * float(frond_index) / 9.0
-		var frond_mesh := SphereMesh.new()
-		frond_mesh.radius = 1.0
-		frond_mesh.height = 2.0
-		frond_mesh.radial_segments = 12
-		frond_mesh.rings = 6
-		var frond := _add_visual_mesh(
-			"Sculpted palm frond", frond_mesh,
-			Vector3(sin(angle) * 1.55, 5.95, cos(angle) * 1.55),
-			leaf_material, Vector3(0.18, angle, 0.0), palm
-		)
-		frond.scale = Vector3(0.65, 0.22, 2.2)
+	if _palm_trunk == null:
+		_palm_trunk = FoliageGeometry.profile(true)
+		_palm_crown = FoliageGeometry.palm_crown()
+		_frond_material = ShaderMaterial.new()
+		_frond_material.shader = preload("res://assets/shaders/palm.gdshader")
+	_add_visual_mesh("Palm trunk", _palm_trunk, Vector3.ZERO, _garden_material, Vector3.ZERO, palm)
+	_add_visual_mesh("Palm fronds", _palm_crown, Vector3.UP * 5.72, _frond_material, Vector3.ZERO, palm)
+	palm.scale = Vector3.ONE * (0.94 + 0.075 * sin(index * 2.5))
 
 
 func _make_marina_yachts() -> void:
@@ -2638,6 +2689,32 @@ func _make_monaco_lamps() -> void:
 		_street_lights.append(light)
 
 
+func formula_circuit() -> Array[Vector3]:
+	# Join the same sampled curves that draw the harbour and the corniche.
+	# Start the lap beside the rider, then climb the eastern switchbacks.
+	var paths := {}
+	for road in _monaco_road_paths():
+		paths[road.name] = road.points
+	var circuit: Array[Vector3] = []
+	circuit.append_array(paths["Port Hercule waterfront"])
+	for point: Vector3 in paths["Eastern switchbacks"]:
+		circuit.append(point)
+		if point.is_equal_approx(Vector3(145, 0, 32)):
+			break
+	var corniche: Array = paths["Moyenne Corniche"]
+	corniche.reverse()
+	circuit.append_array(corniche)
+	var west: Array = paths["Western switchbacks"]
+	west.reverse()
+	var returning := false
+	for point: Vector3 in west:
+		if point.is_equal_approx(Vector3(-150, 0, 32)):
+			returning = true
+		if returning:
+			circuit.append(point)
+	return circuit
+
+
 func traffic_routes() -> Array[Array]:
 	return [
 		[
@@ -2651,7 +2728,7 @@ func traffic_routes() -> Array[Array]:
 		],
 		[
 			Vector3(-150.0, 0.0, 32.0),
-			Vector3(-138.0, 0.0, 3.0),
+			Vector3(-148.0, 0.0, 3.0),
 			Vector3(-158.0, 0.0, -22.0),
 			Vector3(-185.0, 0.0, -35.0),
 			Vector3(-135.0, 0.0, -60.0),
@@ -2667,8 +2744,15 @@ func traffic_routes() -> Array[Array]:
 			Vector3(138.0, 0.0, -18.0),
 			Vector3(116.0, 0.0, -38.0),
 			Vector3(91.0, 0.0, -43.0),
-			Vector3(72.0, 0.0, -35.0),
+			Vector3(69.0, 0.0, -47.0),
+			Vector3(42.0, 0.0, -46.0),
+			Vector3(70.0, 0.0, -25.0),
 			Vector3(85.0, 0.0, 10.0),
+			# Follow the curving boulevard back east instead of cutting
+			# straight across its inside edge.
+			Vector3(104.0, 0.0, 14.0),
+			Vector3(122.0, 0.0, 19.75),
+			Vector3(134.0, 0.0, 25.75),
 		],
 	]
 

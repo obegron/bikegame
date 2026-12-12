@@ -1,4 +1,4 @@
-[gd_scene load_steps=15 format=3]
+[gd_scene load_steps=16 format=3]
 
 [sub_resource type="StandardMaterial3D" id="Material_frame"]
 albedo_color = Color(0.659, 0.247, 0.22, 1)
@@ -79,97 +79,116 @@ height = 0.07
 radial_segments = 12
 rings = 6
 
+[sub_resource type="CylinderMesh" id="Cylinder_head_tube"]
+top_radius = 0.036
+bottom_radius = 0.04
+height = 0.34
+radial_segments = 12
+rings = 1
+
 [node name="BikeCockpit" type="Node3D"]
 position = Vector3(0, -0.4, -0.98)
 
-[node name="Handlebar" type="MeshInstance3D" parent="."]
+[node name="HeadTube" type="MeshInstance3D" parent="." groups=["bike_style_surface"]]
+layers = 2
+transform = Transform3D(1, 0, 0, 0, 0.951057, -0.309017, 0, 0.309017, 0.951057, 0, -0.468, 0.182)
+mesh = SubResource("Cylinder_head_tube")
+material_override = SubResource("Material_frame")
+
+[node name="SteeringPivot" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.951057, -0.309017, 0, 0.309017, 0.951057, 0, -0.306, 0.235)
+
+[node name="Steered" type="Node3D" parent="SteeringPivot"]
+transform = Transform3D(1, 0, 0, 0, 0.951057, 0.309017, 0, -0.309017, 0.951057, 0, 0.2184, -0.318)
+
+[node name="Handlebar" type="MeshInstance3D" parent="SteeringPivot/Steered"]
 layers = 2
 rotation_degrees = Vector3(0, 0, 90)
 mesh = SubResource("Cylinder_bar")
 material_override = SubResource("Material_metal")
 
-[node name="Stem" type="MeshInstance3D" parent="." groups=["bike_style_surface"]]
+[node name="Stem" type="MeshInstance3D" parent="SteeringPivot/Steered" groups=["bike_style_surface"]]
 layers = 2
 position = Vector3(0, -0.12, 0.1)
 rotation_degrees = Vector3(-36, 0, 0)
 mesh = SubResource("Cylinder_stem")
 material_override = SubResource("Material_frame")
 
-[node name="Clamp" type="MeshInstance3D" parent="." groups=["bike_style_surface"]]
+[node name="Clamp" type="MeshInstance3D" parent="SteeringPivot/Steered" groups=["bike_style_surface"]]
 layers = 2
 rotation_degrees = Vector3(0, 0, 90)
 mesh = SubResource("Cylinder_clamp")
 material_override = SubResource("Material_frame")
 
-[node name="LeftGrip" type="MeshInstance3D" parent="."]
+[node name="LeftGrip" type="MeshInstance3D" parent="SteeringPivot/Steered"]
 layers = 2
 position = Vector3(-0.465, 0, 0)
 rotation_degrees = Vector3(0, 0, 90)
 mesh = SubResource("Cylinder_grip")
 material_override = SubResource("Material_rubber")
 
-[node name="RightGrip" type="MeshInstance3D" parent="."]
+[node name="RightGrip" type="MeshInstance3D" parent="SteeringPivot/Steered"]
 layers = 2
 position = Vector3(0.465, 0, 0)
 rotation_degrees = Vector3(0, 0, 90)
 mesh = SubResource("Cylinder_grip")
 material_override = SubResource("Material_rubber")
 
-[node name="LeftBrake" type="MeshInstance3D" parent="."]
+[node name="LeftBrake" type="MeshInstance3D" parent="SteeringPivot/Steered"]
 layers = 2
 position = Vector3(-0.34, -0.065, -0.015)
 rotation_degrees = Vector3(12, 0, -12)
 mesh = SubResource("Box_brake")
 material_override = SubResource("Material_metal")
 
-[node name="RightBrake" type="MeshInstance3D" parent="."]
+[node name="RightBrake" type="MeshInstance3D" parent="SteeringPivot/Steered"]
 layers = 2
 position = Vector3(0.34, -0.065, -0.015)
 rotation_degrees = Vector3(12, 0, 12)
 mesh = SubResource("Box_brake")
 material_override = SubResource("Material_metal")
 
-[node name="Bell" type="MeshInstance3D" parent="."]
+[node name="Bell" type="MeshInstance3D" parent="SteeringPivot/Steered"]
 layers = 2
 position = Vector3(0.22, 0.045, 0)
 mesh = SubResource("Cylinder_bell")
 material_override = SubResource("Material_metal")
 
-[node name="LeftGlove" type="MeshInstance3D" parent="."]
+[node name="LeftGlove" type="MeshInstance3D" parent="SteeringPivot/Steered"]
 layers = 2
 position = Vector3(-0.47, 0.01, 0.035)
 rotation_degrees = Vector3(0, 0, 90)
 mesh = SubResource("Capsule_glove")
 material_override = SubResource("Material_glove")
 
-[node name="RightGlove" type="MeshInstance3D" parent="."]
+[node name="RightGlove" type="MeshInstance3D" parent="SteeringPivot/Steered"]
 layers = 2
 position = Vector3(0.47, 0.01, 0.035)
 rotation_degrees = Vector3(0, 0, 90)
 mesh = SubResource("Capsule_glove")
 material_override = SubResource("Material_glove")
 
-[node name="LeftWrist" type="MeshInstance3D" parent="."]
+[node name="LeftWrist" type="MeshInstance3D" parent="SteeringPivot/Steered"]
 layers = 2
 position = Vector3(-0.51, -0.085, 0.085)
 rotation_degrees = Vector3(-10, 0, -18)
 mesh = SubResource("Cylinder_wrist")
 material_override = SubResource("Material_sleeve")
 
-[node name="RightWrist" type="MeshInstance3D" parent="."]
+[node name="RightWrist" type="MeshInstance3D" parent="SteeringPivot/Steered"]
 layers = 2
 position = Vector3(0.51, -0.085, 0.085)
 rotation_degrees = Vector3(-10, 0, 18)
 mesh = SubResource("Cylinder_wrist")
 material_override = SubResource("Material_sleeve")
 
-[node name="LeftThumb" type="MeshInstance3D" parent="."]
+[node name="LeftThumb" type="MeshInstance3D" parent="SteeringPivot/Steered"]
 layers = 2
 position = Vector3(-0.405, -0.025, 0.005)
 mesh = SubResource("Sphere_thumb")
 material_override = SubResource("Material_glove")
 
-[node name="RightThumb" type="MeshInstance3D" parent="."]
+[node name="RightThumb" type="MeshInstance3D" parent="SteeringPivot/Steered"]
 layers = 2
 position = Vector3(0.405, -0.025, 0.005)
 mesh = SubResource("Sphere_thumb")

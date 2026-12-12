@@ -4,6 +4,9 @@ class_name EconomyService
 signal economy_changed(snapshot: Dictionary)
 signal delivery_paid(result: Dictionary)
 
+const BONUS_INTERVAL := 3
+const STREAK_BONUS := 1.5
+
 var money := 0.0
 var deliveries := 0
 var five_star_streak := 0
@@ -40,7 +43,10 @@ func apply_delivery_outcome(outcome: Dictionary) -> Dictionary:
 			0.1
 		)
 	var delivery_fee := snappedf(float(outcome.base_pay), 0.1)
-	var pay := snappedf(delivery_fee + tip, 0.1)
+	var bonus := 0.0
+	if is_equal_approx(rating, 5.0) and (five_star_streak + 1) % BONUS_INTERVAL == 0:
+		bonus = STREAK_BONUS
+	var pay := snappedf(delivery_fee + tip + bonus, 0.1)
 
 	money += pay
 	deliveries += 1
@@ -56,6 +62,7 @@ func apply_delivery_outcome(outcome: Dictionary) -> Dictionary:
 		"tip": tip,
 		"delivery_fee": delivery_fee,
 		"pay": pay,
+		"streak_bonus": bonus,
 		"money": money,
 		"deliveries": deliveries,
 	}
