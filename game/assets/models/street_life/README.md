@@ -10,11 +10,12 @@ species silhouettes. No external textures or third-party models.
 - `dog`, `fox`, `horse`, `cow`, `pig`, `goose`: wildlife and farm residents.
 
 Each GLB has one combined mesh, one surface, and a linear vertex-color palette.
-Vehicles and pedestrians store rigid part IDs in UV.x. The motion shader
+Vehicles, people and animals store rigid part IDs in UV.x. The motion shader
 uses these to turn the wheels, light the brakes and pose the limbs. Walk
 cycles advance with actual displacement and blend out when the actor stops.
 Meshes stay shared while each moving actor has independent shader parameters.
-Animals use the shared satin material. See `mesh_budget.json` for triangle counts.
+The animal shader uses species-specific pivots to animate legs, heads, tails
+and wings. [View the six animal models](../../../../art/street_life/animals.png). See `mesh_budget.json` for triangle counts.
 
 Ground-plane origins, metres, Y up, forward -Z. The factory compensates for the
 existing agent origin offsets. Longer vehicles have matching collision lengths
@@ -27,8 +28,8 @@ Rebuild from the repository root with:
 blender --background --python scripts/build_street_life.py
 ```
 
-Append `-- --formula-only` to export just the single-seater and update the
-mesh budget and editable shelf.
+Append `-- --animals-only` for the six animals or `-- --formula-only` for the
+single-seater. Both options also update the mesh budget and editable shelf.
 
 The script can also be executed through Blender MCP in its own scene.
 Runtime assets are exported only from that scene. Validate with `make check`,

@@ -109,6 +109,14 @@ func _test_motion(factory: Node3D) -> void:
 	var car = factory._create_car(0)
 	var path: Array[Vector3] = [Vector3.ZERO, Vector3.FORWARD * 20.0,
 		Vector3(20, 0, -20), Vector3.RIGHT * 20.0]
+	var dog = factory._create_animal(0)
+	var cow = factory._create_farm_animal("cow", 0)
+	dog.position.x = -6
+	cow.position.x = 6
+	dog.configure(path, 1)
+	cow.configure(path, 1, 0.48)
+	root.add_child(dog)
+	root.add_child(cow)
 	person.configure(path, 1)
 	car.configure(path, 0, 5.0)
 	root.add_child(person)
@@ -118,9 +126,18 @@ func _test_motion(factory: Node3D) -> void:
 	assert(person.motion_material.get_shader_parameter("stride") > 0.9)
 	assert(person.motion_material.get_shader_parameter("phase") > 0.0)
 	assert(car.motion_material.get_shader_parameter("phase") > 0.0)
+	for animal in [dog, cow]:
+		assert(animal.motion_material.get_shader_parameter("stride") > 0.9)
+		assert(animal.motion_material.get_shader_parameter("phase") > 0.0)
+		animal.wander_speed = 0.0
+	var idle_start: float = cow.motion_material.get_shader_parameter("clock")
 	person.walk_speed = 0.0
 	for frame in 14:
 		await physics_frame
 	assert(is_zero_approx(person.motion_material.get_shader_parameter("stride")))
+	assert(cow.motion_material.get_shader_parameter("clock") > idle_start)
+	for animal in [dog, cow]:
+		assert(is_zero_approx(animal.motion_material.get_shader_parameter("stride")))
+		animal.free()
 	person.free()
 	car.free()

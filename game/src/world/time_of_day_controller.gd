@@ -76,6 +76,7 @@ func _process(delta: float) -> void:
 	var cloudiness: float = float(_weather.cloudiness) if _weather != null else 0.0
 	var weather_fog: float = float(_weather.fog_intensity) if _weather != null else 0.0
 	var rain: float = float(_weather.rain_intensity) if _weather != null else 0.0
+	var snow: float = float(_weather.snow_intensity) if _weather != null else 0.0
 	var lightning: float = float(_weather.lightning_intensity) if _weather != null else 0.0
 	var sun_height := maxf(
 		0.0,
@@ -90,7 +91,10 @@ func _process(delta: float) -> void:
 	var storm_gray := Color("727d82")
 	sky_color = sky_color.lerp(storm_gray, cloudiness * 0.34)
 	light_color = light_color.lerp(Color("c3c8c7"), cloudiness * 0.48)
-	light_energy *= lerpf(1.0, 0.64, cloudiness)
+	sky_color = sky_color.lerp(Color("475a72"), rain * 0.47 * sun_height)
+	sky_color = sky_color.lerp(Color("acc9e1"), snow * 0.68 * sun_height)
+	light_color = light_color.lerp(Color("c4dcff"), snow * 0.62)
+	light_energy *= lerpf(1.0, 0.64, cloudiness) * (1.0 - 0.12 * rain)
 	var daylight := smoothstep(0.12, 0.92, light_energy)
 	environment.background_color = sky_color
 	# Warm key and cool fill give molded shapes volume throughout the day.
@@ -100,6 +104,7 @@ func _process(delta: float) -> void:
 	)
 	environment.ambient_light_energy = maxf(0.04, light_energy * lerpf(0.24, 0.38, cloudiness))
 	environment.tonemap_exposure = lerpf(1.0, 0.88, daylight) * lerpf(1.0, 0.94, cloudiness)
+	environment.tonemap_exposure *= 1.0 - 0.11 * snow * daylight
 	environment.adjustment_contrast = lerpf(1.02, 1.08, daylight)
 	environment.adjustment_saturation = (
 		lerpf(1.0, 1.02 + mediterranean_warmth * 0.025, daylight)
@@ -107,7 +112,8 @@ func _process(delta: float) -> void:
 	)
 	# A trace of clear-air haze separates the far hills without washing out streets.
 	environment.fog_enabled = true
-	environment.fog_light_color = sky_color.lerp(Color("aab3b3"), 0.58)
+	var haze := Color("aab3b3").lerp(Color("758ba1"), rain).lerp(Color("a7bdd5"), snow)
+	environment.fog_light_color = sky_color.lerp(haze, 0.58)
 	environment.fog_light_energy = lerpf(0.72, 0.94, daylight)
 	environment.fog_density = lerpf(0.00045 * daylight, 0.032, weather_fog)
 	environment.fog_height = 2.5

@@ -187,6 +187,15 @@ func set_reset_transform_to_current() -> void:
 	_start_transform = global_transform
 
 
+## Lets a level put the rider back on the nearest road instead of at the start.
+func set_reset_transform(value: Transform3D) -> void:
+	_start_transform = value
+
+
+func reset_ride() -> void:
+	_reset_to_start()
+
+
 func _detect_obstacle_hit(delta: float) -> void:
 	_collision_cooldown = maxf(0.0, _collision_cooldown - delta)
 	if _collision_cooldown > 0.0:

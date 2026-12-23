@@ -49,7 +49,9 @@ func get_level_scene_path(level_id: String) -> String:
 func _unhandled_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
-	if event.physical_keycode == KEY_1:
+	if event.physical_keycode == KEY_ESCAPE:
+		get_tree().change_scene_to_file("res://scenes/postcard_menu.tscn")
+	elif event.physical_keycode == KEY_1:
 		start_level("caledonian")
 	elif event.physical_keycode == KEY_2:
 		start_level("monaco")

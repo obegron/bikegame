@@ -1925,6 +1925,7 @@ func _make_grand_prix_tunnel() -> void:
 	var angle := atan2(delta.x, delta.z)
 	var midpoint := (from + to) * 0.5
 	var side := Vector3(-delta.z, 0.0, delta.x).normalized()
+	RenderingServer.global_shader_parameter_set("tunnel_axis", Vector4(from.x, from.z, to.x, to.z))
 	var tunnel := Node3D.new()
 	tunnel.name = "Larvotto Grand Prix tunnel"
 	tunnel.add_to_group("monaco_landmark")

@@ -174,10 +174,33 @@ func _run() -> void:
 		and lightning_bolt.mesh.get_surface_count() == 1,
 		"the strongest flash should draw a forked lightning bolt"
 	)
+	var weather_menu := game.get_node("PauseMenu/Overlay/Center/Panel/Margin/VBox/DayRow/Weather") as OptionButton
+	var snow_particles := weather.get_snow_particles() as GPUParticles3D
+	weather_menu.item_selected.emit(1 + weather.WEATHER_STATES.find("snow"))
+	weather.trigger_lightning()
+	await process_frame
+	_expect(
+		weather.current_weather == "snow" and not weather.automatic_weather
+		and snow_particles.emitting and snow_particles.visible
+		and is_equal_approx(weather.snow_intensity, 1.0)
+		and not rain_particles.emitting and not rain_particles.visible
+		and not lightning_bolt.visible and is_zero_approx(lightning.light_energy),
+		"selecting snow should replace rain and immediately end lightning"
+	)
+	weather_menu.item_selected.emit(0)
+	_expect(weather.automatic_weather, "the Auto option should restore weather changes")
+	weather.automatic_weather = false
+	weather.set_weather("rain")
+	weather._process(weather.transition_seconds * 0.5)
+	_expect(
+		is_equal_approx(weather.snow_intensity, 0.5)
+		and is_equal_approx(weather.rain_intensity, 0.5),
+		"automatic transitions should blend snow and rain"
+	)
 	weather.set_weather("fog", true)
 	await process_frame
 	_expect(
-		not rain_particles.emitting
+		not rain_particles.emitting and not snow_particles.emitting
 		and environment.fog_density > 0.03,
 		"fog should reduce visibility without leaving rain particles active"
 	)

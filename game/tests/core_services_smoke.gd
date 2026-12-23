@@ -11,6 +11,7 @@ func _initialize() -> void:
 	_test_clock_phases()
 	_test_order_state_machine()
 	_test_economy_bounds()
+	_test_no_self_delivery()
 	print("Core services smoke test passed.")
 	quit()
 
@@ -146,6 +147,19 @@ func _test_economy_bounds() -> void:
 		"Elin's customer orders should always be delivered to her farm"
 	)
 	farm_service.free()
+
+
+func _test_no_self_delivery() -> void:
+	var service := OrderServiceType.new()
+	service.automatic_generation = false
+	service.configure_locations(
+		[{"name": "Shop", "position": Vector3.ZERO}],
+		[{"name": "Shop flat", "position": Vector3(1.0, 0.0, 0.0)}, {"name": "Home", "position": Vector3(30.0, 0.0, 0.0)}]
+	)
+	for _attempt in 40:
+		service.offers.clear()
+		_expect(service.create_offer().dropoff_name == "Home", "an order should never end at the shop it starts from")
+	service.free()
 
 
 func _expect(condition: bool, message: String) -> void:

@@ -34,9 +34,14 @@ func _run() -> void:
 	)
 	_expect(
 		ProjectSettings.get_setting("application/run/main_scene")
-		== "res://scenes/level_select.tscn",
-		"the project should begin at level selection"
+		== "res://scenes/postcard_menu.tscn",
+		"the project should begin at the postcard rack"
 	)
+	var rack := (load("res://scenes/postcard_menu.tscn") as PackedScene).instantiate()
+	root.add_child(rack)
+	await process_frame
+	_expect(rack.cards.size() == 8, "the rack should offer all eight postcards")
+	rack.queue_free()
 	selector.queue_free()
 	await process_frame
 	print("Level selection smoke test passed.")

@@ -4,6 +4,8 @@ class_name OrderService
 const DeliveryOrderType = preload("res://src/core/delivery_order.gd")
 const WorldClockType = preload("res://src/core/world_clock.gd")
 
+const MINIMUM_TRIP_M := 9.0
+
 signal order_offered(order: DeliveryOrderType)
 signal order_accepted(order: DeliveryOrderType)
 signal order_declined(order: DeliveryOrderType)
@@ -17,6 +19,8 @@ signal order_completed(order: DeliveryOrderType, outcome: Dictionary)
 @export_range(5.0, 60.0, 1.0) var offer_timeout_seconds := 18.0
 
 var world_clock: WorldClockType
+## Optional (from, to) -> metres by road. Straight-line distance is used without it.
+var distance_provider := Callable()
 var active_order: DeliveryOrderType
 var offers: Array[DeliveryOrderType] = []
 
@@ -69,13 +73,15 @@ func create_offer() -> DeliveryOrderType:
 		if not _customers.is_empty()
 		else {"id": "marta", "name": "Marta Zielińska"}
 	)
-	var dropoff := _pick_dropoff_for_customer(customer)
+	var dropoff := _pick_dropoff_for_customer(customer, pickup.position)
 	var context := (
 		world_clock.get_order_context()
 		if world_clock != null
 		else {"kind": "Courier", "demand": 1.0, "tip_multiplier": 1.0}
 	)
 	var distance: float = pickup.position.distance_to(dropoff.position)
+	if distance_provider.is_valid():
+		distance = distance_provider.call(pickup.position, dropoff.position)
 
 	var order := DeliveryOrderType.new()
 	order.id = _next_id
@@ -101,13 +107,18 @@ func create_offer() -> DeliveryOrderType:
 	return order
 
 
-func _pick_dropoff_for_customer(customer: Dictionary) -> Dictionary:
+## An address at the shop's own door would complete the moment it is collected.
+func _pick_dropoff_for_customer(customer: Dictionary, pickup: Vector3) -> Dictionary:
+	var away := _dropoffs.filter(func(d: Dictionary) -> bool:
+		return d.position.distance_to(pickup) >= MINIMUM_TRIP_M)
+	if away.is_empty():
+		away = _dropoffs
 	var preferred_name := String(customer.get("dropoff_name", ""))
 	if not preferred_name.is_empty():
-		for dropoff: Dictionary in _dropoffs:
+		for dropoff: Dictionary in away:
 			if String(dropoff.get("name", "")) == preferred_name:
 				return dropoff
-	return _dropoffs[_rng.randi_range(0, _dropoffs.size() - 1)]
+	return away[_rng.randi_range(0, away.size() - 1)]
 
 
 func accept_first_offer() -> bool:

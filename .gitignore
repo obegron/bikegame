@@ -10,3 +10,6 @@ integrations/ftms2pad/*.calibration.json
 
 # The separately versioned ftms2pad checkout is reference material only.
 /bikestear/
+
+# Python bytecode from the level and model builders
+__pycache__/

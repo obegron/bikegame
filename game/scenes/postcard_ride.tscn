@@ -1,0 +1,102 @@
+[gd_scene load_steps=18 format=3]
+
+[ext_resource type="Script" path="res://src/postcard/ride.gd" id="1"]
+[ext_resource type="Script" path="res://src/postcard/world.gd" id="2"]
+[ext_resource type="Script" path="res://src/postcard/mood.gd" id="3"]
+[ext_resource type="Script" path="res://src/postcard/life.gd" id="4"]
+[ext_resource type="Script" path="res://src/postcard/audio.gd" id="5"]
+[ext_resource type="Script" path="res://src/postcard/hud.gd" id="6"]
+[ext_resource type="Script" path="res://src/postcard/pause.gd" id="7"]
+[ext_resource type="Script" path="res://src/postcard/cockpit.gd" id="8"]
+[ext_resource type="Script" path="res://src/input/bike_input_adapter.gd" id="9"]
+[ext_resource type="Script" path="res://src/player/bike_controller.gd" id="10"]
+[ext_resource type="Script" path="res://src/core/world_clock.gd" id="11"]
+[ext_resource type="Script" path="res://src/core/order_service.gd" id="12"]
+[ext_resource type="Script" path="res://src/core/economy_service.gd" id="13"]
+[ext_resource type="Script" path="res://src/core/progression_service.gd" id="14"]
+[ext_resource type="Script" path="res://src/network/multiplayer_service.gd" id="15"]
+
+[sub_resource type="CapsuleShape3D" id="body"]
+radius = 0.38
+height = 1.45
+
+[node name="PostcardRide" type="Node3D"]
+script = ExtResource("1")
+input_adapter_path = NodePath("InputAdapter")
+player_path = NodePath("Player")
+world_clock_path = NodePath("Services/WorldClock")
+order_service_path = NodePath("Services/OrderService")
+economy_service_path = NodePath("Services/EconomyService")
+progression_service_path = NodePath("Services/ProgressionService")
+multiplayer_service_path = NodePath("Services/MultiplayerService")
+
+[node name="City" type="Node3D" parent="."]
+script = ExtResource("2")
+
+[node name="Mood" type="Node3D" parent="."]
+script = ExtResource("3")
+
+[node name="Life" type="Node3D" parent="."]
+script = ExtResource("4")
+
+[node name="Sound" type="Node" parent="."]
+script = ExtResource("5")
+
+[node name="InputAdapter" type="Node" parent="."]
+script = ExtResource("9")
+
+[node name="Services" type="Node" parent="."]
+
+[node name="WorldClock" type="Node" parent="Services"]
+script = ExtResource("11")
+
+[node name="OrderService" type="Node" parent="Services"]
+script = ExtResource("12")
+
+[node name="EconomyService" type="Node" parent="Services"]
+script = ExtResource("13")
+
+[node name="ProgressionService" type="Node" parent="Services"]
+script = ExtResource("14")
+
+[node name="MultiplayerService" type="Node" parent="Services"]
+script = ExtResource("15")
+game_path = NodePath("../..")
+player_path = NodePath("../../Player")
+clock_path = NodePath("../WorldClock")
+order_service_path = NodePath("../OrderService")
+
+[node name="Player" type="CharacterBody3D" parent="."]
+collision_mask = 15
+floor_max_angle = 0.96
+floor_snap_length = 0.35
+script = ExtResource("10")
+input_adapter_path = NodePath("../InputAdapter")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Player"]
+position = Vector3(0, 0.725, 0)
+shape = SubResource("body")
+
+[node name="Camera3D" type="Camera3D" parent="Player"]
+position = Vector3(0, 1.58, 0)
+current = true
+near = 0.05
+far = 5000.0
+
+[node name="BikeCockpit" type="Node3D" parent="Player/Camera3D"]
+script = ExtResource("8")
+
+[node name="BikeHeadlight" type="SpotLight3D" parent="Player/Camera3D"]
+position = Vector3(0, -0.45, -1.2)
+rotation_degrees = Vector3(-7, 0, 0)
+visible = false
+light_color = Color(1, 0.91, 0.74, 1)
+light_energy = 5.0
+spot_range = 32.0
+spot_angle = 34.0
+
+[node name="Hud" type="CanvasLayer" parent="."]
+script = ExtResource("6")
+
+[node name="Pause" type="CanvasLayer" parent="."]
+script = ExtResource("7")

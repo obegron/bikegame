@@ -25,6 +25,8 @@ const REMAPPABLE_ACTIONS := {
 @onready var _multiplayer = get_node(multiplayer_path)
 @onready var _overlay: Control = $Overlay
 @onready var _lean_slider: HSlider = $Overlay/Center/Panel/Margin/VBox/LeanRow/LeanSlider
+@onready var _weather: WeatherController = $"../Services/Weather"
+@onready var _conditions: OptionButton = $Overlay/Center/Panel/Margin/VBox/DayRow/Weather
 @onready var _day_slider: HSlider = $Overlay/Center/Panel/Margin/VBox/DayRow/DaySlider
 @onready var _volume_slider: HSlider = $Overlay/Center/Panel/Margin/VBox/VolumeRow/VolumeSlider
 @onready var _binding_grid: GridContainer = $Overlay/Center/Panel/Margin/VBox/Bindings
@@ -41,6 +43,10 @@ var _badge_icons: Dictionary = {}
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_conditions.add_item("Weather · Auto")
+	for state: String in WeatherController.WEATHER_STATES:
+		_conditions.add_item("Weather · " + state.capitalize())
+	_conditions.item_selected.connect(_choose_weather)
 	_build_binding_buttons()
 	_build_badge_gallery()
 	_load_settings()
@@ -77,6 +83,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			_open()
 		get_viewport().set_input_as_handled()
+
+
+func _choose_weather(index: int) -> void:
+	_weather.automatic_weather = index == 0
+	if index > 0:
+		_weather.set_weather(WeatherController.WEATHER_STATES[index - 1], true)
 
 
 func _open() -> void:

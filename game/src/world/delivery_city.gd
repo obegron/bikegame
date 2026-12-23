@@ -7332,7 +7332,7 @@ func _foliage_green_for(variant: String) -> Color:
 		"tree_default":
 			return Color("54b578")
 		"tree_cherry":
-			return Color("e694ae")
+			return Color("dc5689")
 		"bush_detailed":
 			return Color("45aa6b")
 		"bush_small":
@@ -7354,7 +7354,7 @@ func _foliage_secondary_for(variant: String) -> Color:
 		"tree_default":
 			return Color("73a05d")
 		"tree_cherry":
-			return Color("ffe0e7")
+			return Color("ffa5cc")
 		"bush_detailed":
 			return Color("72964d")
 		"bush_small":

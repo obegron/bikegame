@@ -1,4 +1,5 @@
 shader_type spatial;
+global uniform vec2 precipitation;
 uniform vec4 base_color : source_color;
 uniform float roughness = 0.55;
 varying vec3 local;
@@ -18,5 +19,7 @@ void fragment() {
 	float joint = smoothstep(0.0, 0.075 + width, min(tile.x, tile.y));
 	float glaze = 0.64 + 0.27 * joint + 0.14 * tint + 0.09 * tile.y;
 	ALBEDO = base_color.rgb * mix(0.95, glaze, visible);
-	ROUGHNESS = roughness;
+	float top = smoothstep(0.12, 0.85, (mat3(INV_VIEW_MATRIX) * NORMAL).y);
+	ALBEDO = mix(ALBEDO, vec3(0.79, 0.87, 0.97), precipitation.y * top * 0.94);
+	ROUGHNESS = mix(roughness, 0.29, precipitation.x * top);
 }

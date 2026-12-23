@@ -48,11 +48,11 @@
     "materials": 1
   },
   "horse": {
-    "triangles": 4004,
+    "triangles": 4400,
     "materials": 1
   },
   "cow": {
-    "triangles": 4064,
+    "triangles": 4400,
     "materials": 1
   },
   "pig": {

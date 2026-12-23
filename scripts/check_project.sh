@@ -32,6 +32,9 @@ game/src/ui/monaco_minimap.gd
 game/src/world/monaco_city.gd
 game/scenes/level_select.tscn
 game/scenes/monaco_game.tscn
+game/scenes/postcard_menu.tscn
+game/scenes/postcard_ride.tscn
+game/tests/postcard_level_smoke.gd
 integrations/ftms2pad/bikegame.yaml
 docs/MILESTONES.md
 "
@@ -42,6 +45,22 @@ for relative_path in $required_files; do
 		exit 1
 	fi
 done
+
+# Rides real bike physics to every stop of all eight postcards, side by side.
+check_postcards() {
+	pids=""
+	for level in porto tulpen alpen kasumi nordlys tamrit mayari vernara; do
+		(
+			XDG_DATA_HOME="$GODOT_DATA_DIR/$level"
+			export XDG_DATA_HOME
+			"$1" --headless --path "$PROJECT_DIR" --script res://tests/postcard_level_smoke.gd -- --level "$level"
+		) &
+		pids="$pids $!"
+	done
+	for pid in $pids; do
+		wait "$pid"
+	done
+}
 
 GODOT_DATA_DIR="${TMPDIR:-/tmp}/bikegame-godot-data"
 GODOT_CONFIG_DIR="${TMPDIR:-/tmp}/bikegame-godot-config"
@@ -71,6 +90,8 @@ if command -v godot4 >/dev/null 2>&1; then
 	godot4 --headless --path "$PROJECT_DIR" --script res://tests/level_selection_smoke.gd
 	godot4 --headless --path "$PROJECT_DIR" --script res://tests/monaco_scene_smoke.gd
 	godot4 --headless --path "$PROJECT_DIR" --script res://tests/monaco_road_audit.gd
+	godot4 --headless --path "$PROJECT_DIR" --script res://tests/postcard_flow_smoke.gd
+	check_postcards godot4
 elif command -v godot >/dev/null 2>&1; then
 	godot --headless --path "$PROJECT_DIR" --quit-after 2 --log-file "$RUNTIME_LOG"
 	if rg -q "SCRIPT ERROR|ERROR:" "$RUNTIME_LOG"; then
@@ -90,6 +111,8 @@ elif command -v godot >/dev/null 2>&1; then
 	godot --headless --path "$PROJECT_DIR" --script res://tests/level_selection_smoke.gd
 	godot --headless --path "$PROJECT_DIR" --script res://tests/monaco_scene_smoke.gd
 	godot --headless --path "$PROJECT_DIR" --script res://tests/monaco_road_audit.gd
+	godot --headless --path "$PROJECT_DIR" --script res://tests/postcard_flow_smoke.gd
+	check_postcards godot
 else
 	echo "Structure check passed. Godot is not installed; skipped runtime checks."
 fi

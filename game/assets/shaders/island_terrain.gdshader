@@ -1,4 +1,5 @@
 shader_type spatial;
+global uniform vec2 precipitation;
 render_mode diffuse_burley, specular_schlick_ggx;
 
 uniform vec4 grass_color : source_color = vec4(0.44, 0.56, 0.35, 1.0);
@@ -70,6 +71,11 @@ void fragment() {
 
 	ALBEDO = mix(grass, sand, sand_mask);
 	ALBEDO = mix(ALBEDO, cliff, cliff_mask);
+	float blanket = smoothstep(0.48, 0.95, world_normal.y + 0.16 * (regional_detail - 0.5));
+	blanket *= smoothstep(0.18, 0.87, shore_height);
+	ALBEDO *= 1.0 - 0.19 * precipitation.x;
+	ALBEDO = mix(ALBEDO, vec3(0.78, 0.86, 0.96) * (0.86 + 0.14 * broad_detail),
+		precipitation.y * blanket * 0.95);
 	float ground_roughness = mix(0.78, 0.58, wet_mask * sand_mask);
 	ROUGHNESS = mix(ground_roughness, mix(0.68, 0.98, cliff_roughness), cliff_mask);
 	METALLIC = 0.0;

@@ -32,6 +32,12 @@ const OUTPUTS := [
 		Vector3(-94.0, 0.0, 78.0),
 	],
 	[
+		# Distant palm edges can produce bright halos with Forward+ and MSAA.
+		"/tmp/bikegame_monaco_ride_palms.png",
+		Vector3(-87.88, 0.0, 108.0),
+		Vector3(-57.25, 0.0, 20.0),
+	],
+	[
 		"/tmp/bikegame_monaco_ride_hairpin.png",
 		Vector3(-5.0, 0.0, -65.0),
 		Vector3(-28.0, 0.0, -62.0),

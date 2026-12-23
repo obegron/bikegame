@@ -1,4 +1,5 @@
 shader_type spatial;
+global uniform vec2 precipitation;
 render_mode diffuse_burley, specular_schlick_ggx;
 
 uniform vec4 base_color : source_color = vec4(0.38, 0.57, 0.28, 1.0);
@@ -36,5 +37,7 @@ void fragment() {
 	vec3 detailed_color = mix(base_color.rgb, secondary_color.rgb, blend);
 	vec3 light = mix(vec3(0.55, 0.68, 0.73), vec3(1.14, 1.09, 0.98), leaf_light);
 	ALBEDO = detailed_color * tint * light;
-	ROUGHNESS = 0.79;
+	float dusting = smoothstep(0.52, 0.82, leaf_light) * precipitation.y;
+	ALBEDO = mix(ALBEDO, vec3(0.79, 0.89, 0.99), dusting * 0.93);
+	ROUGHNESS = 0.79 - 0.27 * precipitation.x;
 }

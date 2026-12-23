@@ -4,16 +4,18 @@ class_name WeatherController
 signal weather_changed(weather: String)
 signal lightning_struck
 
-const WEATHER_STATES := ["clear", "overcast", "fog", "rain"]
+const WEATHER_STATES := ["clear", "overcast", "fog", "rain", "snow"]
 const WEATHER_TARGETS := {
+	"snow": {"cloudiness": 0.94, "fog": 0.39, "rain": 0.0},
 	"clear": {"cloudiness": 0.0, "fog": 0.0, "rain": 0.0},
 	"overcast": {"cloudiness": 0.82, "fog": 0.12, "rain": 0.0},
 	"fog": {"cloudiness": 0.72, "fog": 1.0, "rain": 0.0},
 	"rain": {"cloudiness": 1.0, "fog": 0.42, "rain": 1.0},
 }
 const WEATHER_TRANSITIONS := {
+	"snow": ["overcast", "fog", "snow", "clear"],
 	"clear": ["clear", "overcast", "fog"],
-	"overcast": ["clear", "overcast", "fog", "rain", "rain"],
+	"overcast": ["clear", "overcast", "fog", "rain", "rain", "snow"],
 	"fog": ["clear", "overcast", "fog"],
 	"rain": ["overcast", "overcast", "rain", "clear"],
 }
@@ -28,6 +30,7 @@ var current_weather := "clear"
 var cloudiness := 0.0
 var fog_intensity := 0.0
 var rain_intensity := 0.0
+var snow_intensity := 0.0
 var lightning_intensity := 0.0
 
 var _target_cloudiness := 0.0
@@ -35,6 +38,7 @@ var _target_fog := 0.0
 var _target_rain := 0.0
 var _weather_timer := 0.0
 var _rng := RandomNumberGenerator.new()
+var _snow_particles: GPUParticles3D
 var _rain_particles: GPUParticles3D
 var _lightning_light: DirectionalLight3D
 var _lightning_bolt: MeshInstance3D
@@ -46,7 +50,8 @@ var _lightning_active := false
 func _ready() -> void:
 	add_to_group("weather_controller")
 	_rng.randomize()
-	_create_rain()
+	_rain_particles = _create_precipitation(false)
+	_snow_particles = _create_precipitation(true)
 	_create_lightning()
 	set_weather("clear", true)
 
@@ -59,10 +64,11 @@ func _process(delta: float) -> void:
 	var blend_speed := delta / maxf(transition_seconds, 0.01)
 	cloudiness = move_toward(cloudiness, _target_cloudiness, blend_speed)
 	fog_intensity = move_toward(fog_intensity, _target_fog, blend_speed)
+	var previous := Vector2(rain_intensity, snow_intensity)
 	rain_intensity = move_toward(rain_intensity, _target_rain, blend_speed)
-	if _rain_particles != null:
-		_rain_particles.amount_ratio = rain_intensity
-		_rain_particles.emitting = rain_intensity > 0.01
+	snow_intensity = move_toward(snow_intensity, 1.0 if current_weather == "snow" else 0.0, blend_speed)
+	if previous != Vector2(rain_intensity, snow_intensity):
+		_update_precipitation()
 	_update_lightning(delta)
 
 
@@ -79,9 +85,8 @@ func set_weather(weather: String, immediate := false) -> void:
 		cloudiness = _target_cloudiness
 		fog_intensity = _target_fog
 		rain_intensity = _target_rain
-		if _rain_particles != null:
-			_rain_particles.amount_ratio = rain_intensity
-			_rain_particles.emitting = rain_intensity > 0.01
+		snow_intensity = 1.0 if weather == "snow" else 0.0
+		_update_precipitation()
 	if weather == "rain":
 		_lightning_timer = _rng.randf_range(6.0, 16.0)
 	else:
@@ -89,6 +94,8 @@ func set_weather(weather: String, immediate := false) -> void:
 		lightning_intensity = 0.0
 		if _lightning_light != null:
 			_lightning_light.light_energy = 0.0
+		if _lightning_bolt != null:
+			_lightning_bolt.visible = false
 	_reset_weather_timer()
 	weather_changed.emit(current_weather)
 
@@ -129,47 +136,58 @@ func _reset_weather_timer() -> void:
 	)
 
 
-func _create_rain() -> void:
+func get_snow_particles() -> GPUParticles3D:
+	return _snow_particles
+
+
+func _exit_tree() -> void:
+	RenderingServer.global_shader_parameter_set("precipitation", Vector2.ZERO)
+	RenderingServer.global_shader_parameter_set("tunnel_axis", Vector4.ZERO)
+
+
+func _update_precipitation() -> void:
+	RenderingServer.global_shader_parameter_set("precipitation", Vector2(rain_intensity, snow_intensity))
+	_set_emission(_rain_particles, rain_intensity)
+	_set_emission(_snow_particles, snow_intensity)
+
+
+func _set_emission(emitter: GPUParticles3D, intensity: float) -> void:
+	if emitter == null:
+		return
+	emitter.amount_ratio = intensity
+	emitter.visible = intensity > 0.001
+	emitter.emitting = emitter.visible
+
+
+func _create_precipitation(snow: bool) -> GPUParticles3D:
 	var player := get_node_or_null(player_path) as Node3D
 	if player == null:
-		return
-	var rain := GPUParticles3D.new()
-	rain.name = "Local Rain"
-	rain.position = Vector3(0.0, 9.0, 0.0)
-	rain.amount = 420
-	rain.amount_ratio = 0.0
-	rain.lifetime = 1.35
-	rain.randomness = 0.32
-	rain.fixed_fps = 30
-	rain.interpolate = true
-	rain.local_coords = false
-	rain.visibility_aabb = AABB(Vector3(-18.0, -20.0, -18.0), Vector3(36.0, 30.0, 36.0))
-	rain.add_to_group("weather_rain")
-
-	var process_material := ParticleProcessMaterial.new()
-	process_material.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	process_material.emission_box_extents = Vector3(13.0, 1.0, 13.0)
-	process_material.direction = Vector3(0.08, -1.0, 0.03)
-	process_material.spread = 3.0
-	process_material.initial_velocity_min = 13.0
-	process_material.initial_velocity_max = 18.0
-	process_material.gravity = Vector3(1.4, -3.0, 0.45)
-	process_material.scale_min = 0.72
-	process_material.scale_max = 1.15
-	rain.process_material = process_material
-
-	var streak_mesh := QuadMesh.new()
-	streak_mesh.size = Vector2(0.035, 0.95)
-	var streak_material := StandardMaterial3D.new()
-	streak_material.albedo_color = Color(0.72, 0.86, 0.96, 0.54)
-	streak_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	streak_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	streak_material.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	streak_material.no_depth_test = false
-	streak_mesh.material = streak_material
-	rain.draw_pass_1 = streak_mesh
-	player.add_child(rain)
-	_rain_particles = rain
+		return null
+	var emitter := GPUParticles3D.new()
+	emitter.name = "Local Snow" if snow else "Local Rain"
+	emitter.position = Vector3.UP * 3.0
+	emitter.amount = 3100 if snow else 4800
+	emitter.emitting = false
+	emitter.explosiveness = 1.0
+	emitter.lifetime = 1.0
+	emitter.fixed_fps = 0
+	emitter.local_coords = false
+	emitter.visibility_aabb = AABB(Vector3(-27, -10, -27), Vector3(54, 20, 54))
+	emitter.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	emitter.add_to_group("weather_snow" if snow else "weather_rain")
+	var movement := ShaderMaterial.new()
+	movement.shader = preload("res://assets/shaders/precipitation.gdshader")
+	movement.set_shader_parameter("snow", snow)
+	emitter.process_material = movement
+	var billboard := QuadMesh.new()
+	billboard.size = Vector2.ONE
+	var appearance := ShaderMaterial.new()
+	appearance.shader = preload("res://assets/shaders/precipitation_draw.gdshader")
+	appearance.set_shader_parameter("snow", snow)
+	billboard.material = appearance
+	emitter.draw_pass_1 = billboard
+	player.add_child(emitter)
+	return emitter
 
 
 func _create_lightning() -> void:
