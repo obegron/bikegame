@@ -85,7 +85,8 @@ func create_offer() -> DeliveryOrderType:
 
 	var order := DeliveryOrderType.new()
 	order.id = _next_id
-	order.kind = context.kind
+	# Street vendors sell one thing all day; elsewhere the hour decides.
+	order.kind = String(pickup.get("dish", context.kind))
 	order.pickup_name = pickup.name
 	order.pickup_position = pickup.position
 	order.dropoff_name = dropoff.name

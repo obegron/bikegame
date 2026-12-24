@@ -632,5 +632,39 @@
    "scale": 1.04,
    "umbrella": false
   }
+ },
+ "vendors": {
+  "kanor": {
+   "scale": 0.95,
+   "umbrella": false
+  },
+  "nena": {
+   "scale": 0.89,
+   "umbrella": false
+  },
+  "boy": {
+   "scale": 0.95,
+   "umbrella": false
+  },
+  "ruben": {
+   "scale": 0.93,
+   "umbrella": false
+  },
+  "fe": {
+   "scale": 0.91,
+   "umbrella": false
+  },
+  "jun": {
+   "scale": 0.97,
+   "umbrella": false
+  },
+  "puring": {
+   "scale": 0.88,
+   "umbrella": false
+  },
+  "ben": {
+   "scale": 0.94,
+   "umbrella": false
+  }
  }
 }

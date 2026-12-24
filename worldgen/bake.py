@@ -374,6 +374,66 @@ class Bake:
                         s += 2.0
         for spec in L.get("clusters", []):
             self.cluster(*spec)
+        self.settle_vendors()
+
+    def settle_vendors(self):
+        """Food carts and little stores, squeezed into the finished town wherever there is room.
+
+        Each is (name, dish, street, t, side, piece, vendor). A name makes it a pickup.
+        """
+        self.vendors, self.carts = [], []
+        k = self.L["kit"]
+        for name, dish, rn, t, side, piece, who in self.L.get("vendors", []):
+            store = piece.startswith("tindahan")
+            w, d = (KIT[k][piece]["w"] - .7, 2.4) if store else (1.75, .8)
+            full, spots = f"{k}/{piece}", [0] + [s * q * .006 for q in range(1, 90) for s in (1, -1)]
+            for dt in spots:
+                if not .03 < t + dt < .97:
+                    continue
+                r, i, p, tan, n = self.spot(rn, t + dt, side)
+                reach = max(r["walk"], .9)
+                off = r["hw"] + (reach + .55 + d / 2 if store else (reach - d / 2 - .05 if r["town"] else 1.15))
+                c = p + n * off
+                yaw = math.atan2(-n[0], -n[1])
+                along = np.array([math.cos(yaw), -math.sin(yaw)])
+                man = p + n * (r["hw"] + reach + .1) - along * (w / 2 + .35) if store else c - along * (w / 2 + .42)
+                a = self.cells(c[0], c[1], yaw, w + (.5 if store else .1), d + (.5 if store else 0))
+                b = self.cells(man[0], man[1], yaw, .6, .6)
+                if a is None or b is None or self.occ[a].any() or self.occ[b].any() or self.sdf_half[a].min() < .45:
+                    continue
+                if bilinear(self.base, c[0], c[1]) < self.water + .9 or self.sdf_half[b].min() < .3:
+                    continue
+                here = np.array([p[0] + n[0] * (r["hw"] - 1.3), p[1] + n[1] * (r["hw"] - 1.3)])
+                if any(math.hypot(here[0] - o["position"][0], here[1] - o["position"][2]) < (7 if q else 11) for q, l in enumerate((self.shops, self.drops)) for o in l):
+                    continue
+                if any(math.hypot(c[0] - v[1], c[1] - v[2]) < 9 for v in self.carts):
+                    continue
+                break
+            else:
+                raise SystemExit(f"{self.key}: no room for {name or piece}")
+            y = float(r["h"][i])
+            self.occ[a] = True; self.occ[b] = True
+            if store:  # keep the counter in view: no bushes between it and the street
+                q = p + n * (off - d / 2 - .9)
+                self.occ[self.cells(q[0], q[1], yaw, w + .4, 1.8)] = True
+            self.carts.append((full, float(c[0]), float(c[1]), yaw, store, y, who, man, name))
+            if store:
+                self.houses.append((c[0], c[1], yaw, w, d, 3.6, y + .06, full))
+            if name:
+                board, up = (d / 2 + .17, 2.52) if store else {"cart_ihaw": (.54, 1.80), "cart_taho": (.165, .27)}.get(piece, (.45, .68))
+                self.shops.append(dict(name=name, dish=dish, position=[here[0], y, here[1]], sign=[c[0] - n[0] * board, y + up + (.06 if store else 0), c[1] - n[1] * board], yaw=yaw, width={"cart_ihaw": 2.05, "cart_taho": 1.3}.get(piece, w - .1 if store else 1.8)))
+
+    def raise_vendors(self):
+        for full, x, z, yaw, store, y, who, man, name in self.carts:
+            y = y + .06 if store else float(self.h(x, z)) + .01
+            tint = self.L["walls"][self.tone.integers(len(self.L["walls"]))]
+            self.add(full, x, y, z, yaw, color=[int(tint[j:j + 2], 16) / 255 for j in (1, 3, 5)], seed=float(self.tone.random()))
+            w, d = (KIT[full.split("/")[0]][full.split("/")[1]]["w"] - .7, 2.4) if store else (1.6, .8)
+            self.colliders.append([x, y + 1.2, z, yaw, w, 2.6, d])
+            for s in self.shops:
+                if name and s["name"] == name and not store:
+                    s["sign"][1] += y - s["position"][1]
+            self.vendors.append([who, round(float(man[0]), 2), round(float(self.h(*man)), 2), round(float(man[1]), 2), round(yaw, 3), full.split("/")[1], name, round(x, 2), round(y, 2), round(z, 2)])
 
     # ------------------------------------------------------------ terrain
     def terrain(self):
@@ -988,7 +1048,7 @@ class Bake:
         r, i, p, tan, n = self.spot(self.L["start"][0], self.L["start"][1], "R")
         s = p + n * r["hw"] * .4
         meta = dict(id=self.key, title=self.L["title"], tagline=self.L["tagline"], hour=self.L["hour"], water=self.water, theme=self.L["theme"], kit=self.L["kit"], instances=index, extras=kind,
-                    start=dict(position=[float(s[0]), float(r["h"][i]), float(s[1])], yaw=math.atan2(-tan[0], -tan[1])), pickups=self.shops, dropoffs=self.drops, lamps=np.round(self.lamps, 2).tolist(), glows=[[round(float(a), 2), round(float(b), 2), round(float(c), 2), h, e] for a, b, c, h, e in self.glows], animals=self.animals,
+                    start=dict(position=[float(s[0]), float(r["h"][i]), float(s[1])], yaw=math.atan2(-tan[0], -tan[1])), pickups=self.shops, dropoffs=self.drops, lamps=np.round(self.lamps, 2).tolist(), glows=[[round(float(a), 2), round(float(b), 2), round(float(c), 2), h, e] for a, b, c, h, e in self.glows], animals=self.animals, vendors=self.vendors,
                     colliders=np.round(np.array(self.colliders, float), 3).ravel().tolist(), decks=self.decks, nav=self.nav, traffic=self.traffic(), footways=self.footways(),
                     landmarks=[[k, float(x), float(y), float(z), float(w)] for k, x, y, z, w in self.marks])
         (out / "level.json").write_text(json.dumps(meta, separators=(",", ":"), default=float))
@@ -1004,6 +1064,8 @@ class Bake:
                 self.colliders.append([x, y + 4, z, yaw, KIT[kk][m]["w"] * .85, 12, KIT[kk][m]["d"] * .85])
         for key, x, y, z, a, scale in self.places:
             self.add(key, x, float(self.h(x, z)) if y == "ground" else y, z, a, scale, color=self.wallcolor(), seed=.5)
+        self.tone = np.random.default_rng(self.L["seed"] + 41)
+        self.raise_vendors()
         self.furniture(); self.crops(); self.planting(); self.boats(); self.wildlife(); self.masks()
         self.nav = self.navigation()
         self.save()

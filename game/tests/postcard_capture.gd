@@ -42,12 +42,12 @@ func _run() -> void:
 	for view in _arg("views", "start,p0,p2,d1,d4,d6").split(";" if ";" in _arg("views", "") else ","):
 		if view.begins_with("near:"):
 			var kind := view.trim_prefix("near:").rstrip("0123456789")
-			var list: Array = {"car": life.cars, "walker": life.walkers, "herd": life._herd}[kind]
+			var list: Array = {"car": life.cars, "walker": life.walkers, "herd": life._herd, "vendor": life.vendors}[kind]
 			var entry: Dictionary = list[int(view.trim_prefix("near:" + kind)) % list.size()]
 			var subject: Node3D = entry.get("body", entry.get("node"))
-			var tall: float = {"car": 1.6, "walker": 1.7, "herd": float(entry.get("hip", 1.0)) * 1.9}[kind]
+			var tall: float = {"car": 1.6, "walker": 1.7, "vendor": 1.7, "herd": float(entry.get("hip", 1.0)) * 1.9}[kind]
 			for i in 25:
-				camera.global_position = subject.global_position + subject.global_basis.orthonormalized() * Vector3(tall * 1.1, 0, -tall * 2.4) + Vector3.UP * maxf(tall * 0.8, 0.5)
+				camera.global_position = subject.global_position + subject.global_basis.orthonormalized() * Vector3(tall * (-0.2 if kind == "vendor" else 1.1), 0, -tall * 2.4) + Vector3.UP * maxf(tall * 0.8, 0.5)
 				camera.look_at(subject.global_position + Vector3.UP * tall * 0.45)
 				await process_frame
 		elif view.begins_with("cam:"):

@@ -147,6 +147,7 @@ func _on_order_offered(order) -> void:
 func _on_order_accepted(order) -> void:
 	super(order)
 	sound.play("accept", -9.0)
+	life.expected_at = String(order.pickup_name)
 	_route_timer = 0.0
 
 
@@ -154,6 +155,7 @@ func _on_stage_changed(order) -> void:
 	var loaded: bool = order.state == DeliveryOrderType.State.TO_DROPOFF
 	_route_timer = 0.0
 	if loaded:
+		life.expected_at = ""
 		sound.play("pickup", -5.0)
 		_impact(0.05, Catalog.GOLD)
 		for stop: Dictionary in world.data.dropoffs:

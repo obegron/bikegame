@@ -1,6 +1,6 @@
 extends SceneTree
 ## Plays the real ride scene and photographs the loop: riding, offer, carrying, paid.
-##   godot --path game --script res://tests/postcard_ride_capture.gd -- --level porto --out DIR [--only a,b]
+##   godot --path game --script res://tests/postcard_ride_capture.gd -- --level porto --out DIR [--only a,b] [--pickup NAME]
 
 var out := "/tmp"
 var id := "porto"
@@ -47,6 +47,9 @@ func _run() -> void:
 	ride.order_service.automatic_generation = false
 	ride.order_service.offers.clear()
 	await _shot("open", 60)
+	if "--pickup" in a:
+		var wanted: String = a[a.find("--pickup") + 1]
+		ride.order_service.configure_locations(ride.world.pickup_locations().filter(func(p: Dictionary) -> bool: return wanted in p.name), ride.world.dropoff_locations())
 	var order = ride.order_service.create_offer()
 	var here: Vector3 = ride.player.global_position
 	var way: PackedVector3Array = ride.world.route(here, order.pickup_position)

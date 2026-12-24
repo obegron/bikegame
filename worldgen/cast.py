@@ -1,7 +1,7 @@
 """Builds the whole cast: people, animals and vehicles.
 
     uv run --with numpy worldgen/cast.py            everything
-    uv run --with numpy worldgen/cast.py beasts     one group: customers, town, beasts or motors
+    uv run --with numpy worldgen/cast.py beasts     one group: customers, town, vendors, beasts or motors
     PORTRAIT_DIR=/tmp uv run --with numpy worldgen/cast.py portraits   fine models for the portrait studio
 
 Writes game/assets/cast/*.glb and cast.json (scales, joints and sizes for the game).
@@ -22,7 +22,7 @@ OUT = Path(__file__).resolve().parents[1] / "game/assets/cast"
 
 def build(job):
     group, file, name, spec, q = job
-    if group in ("customers", "town", "portraits"):
+    if group in ("customers", "town", "vendors", "portraits"):
         return job[:3], people.person(spec, q).mesh(), dict(scale=spec.get("scale", 1.0), umbrella=bool(spec.get("umbrella")))
     if group == "beasts":
         fn, kw = beasts.BEASTS[name]
@@ -43,6 +43,8 @@ def jobs(groups):
         out += [("portraits", "portraits", k, s, 1.9) for k, s in people.CUSTOMERS.items()]
     if "town" in groups:
         out += [("town", "town_" + t, f"{t}_{i}", s, .60) for t, l in people.TOWN.items() for i, s in enumerate(l)]
+    if "vendors" in groups:
+        out += [("vendors", "vendors", k, s, .75) for k, s in people.VENDORS.items()]
     if "beasts" in groups:
         out += [("beasts", "beasts", k, None, .85) for k in beasts.BEASTS]
     if "motors" in groups:
@@ -51,7 +53,7 @@ def jobs(groups):
 
 
 if __name__ == "__main__":
-    groups = sys.argv[1:] or ["motors", "beasts", "customers", "town"]
+    groups = sys.argv[1:] or ["motors", "beasts", "customers", "town", "vendors"]
     table = OUT / "cast.json"
     data = json.loads(table.read_text()) if table.exists() else {}
     files = {}

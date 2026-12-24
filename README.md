@@ -19,7 +19,7 @@ plants, light, weather, sounds and tune:
 | 4 | **Kasumi** | rainy evening of lanterns, neon and cherry blossom |
 | 5 | **Nordlys** | snowy fishing village under northern lights |
 | 6 | **Tamrit** | adobe market town and oasis near sunset |
-| 7 | **Mayari** | Philippine island town: jeepneys, fiesta flags, rice terraces, a turquoise bay |
+| 7 | **Mayari** | Philippine island town: jeepneys, tindahans and street-food carts, rice terraces, a turquoise bay |
 | 8 | **Vernara** | painted towers on an Italian sea cliff at dusk, with Roman ruins in the vineyards |
 
 The loop is unchanged: take an offer, collect, deliver, get rated and paid.

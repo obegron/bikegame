@@ -28,6 +28,9 @@ var player: Node3D
 var customer: Node3D
 var cars: Array[Dictionary] = []
 var walkers: Array[Dictionary] = []
+var vendors: Array[Dictionary] = []
+## Name of the stall the rider is on the way to; its keeper waves them in.
+var expected_at := ""
 
 var _rng := RandomNumberGenerator.new()
 var _meshes := {}
@@ -45,6 +48,7 @@ func setup(level: PostcardWorld, rider: Node3D) -> void:
 	_spawn_cars()
 	_spawn_walkers()
 	_spawn_animals()
+	_spawn_vendors()
 	customer = _actor("customers", "marta", _paint("person"))
 	add_child(customer)
 	customer.visible = false
@@ -327,6 +331,84 @@ func _herd_life(delta: float) -> void:
 		node.set_instance_shader_parameter("clock", a.clock)
 
 
+func _spawn_vendors() -> void:
+	for v: Array in world.data.get("vendors", []):
+		var node := _actor("vendors", v[0], _paint("person"), float(_table.vendors[v[0]].scale) * 1.04, 110.0)
+		node.position = Vector3(v[1], v[2], v[3])
+		node.rotation.y = float(v[4]) + PI
+		node.set_instance_shader_parameter("breath", _rng.randf() * TAU)
+		add_child(node)
+		vendors.append({"node": node, "stall": String(v[6]), "hail": 0.0, "gaze": 0.0})
+		if v[5] == "cart_ihaw":
+			var smoke := _grill_smoke()
+			smoke.position = Vector3(v[7], float(v[8]) + 0.95, v[9]) + Basis(Vector3.UP, float(v[4])) * Vector3(-0.35, 0, 0)
+			add_child(smoke)
+
+
+func _grill_smoke() -> GPUParticles3D:
+	var smoke := GPUParticles3D.new()
+	smoke.amount = 18
+	smoke.lifetime = 3.2
+	smoke.preprocess = 3.0
+	smoke.visibility_range_end = 70.0
+	smoke.visibility_aabb = AABB(Vector3(-2, -0.5, -2), Vector3(4, 5, 4))
+	var drift := ParticleProcessMaterial.new()
+	drift.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	drift.emission_box_extents = Vector3(0.4, 0.02, 0.15)
+	drift.direction = Vector3(0.25, 1, 0.1)
+	drift.spread = 9.0
+	drift.initial_velocity_min = 0.45
+	drift.initial_velocity_max = 0.8
+	drift.gravity = Vector3(0.10, 0.05, 0.04)
+	drift.scale_min = 0.5
+	drift.scale_max = 1.0
+	var grow := Curve.new()
+	grow.add_point(Vector2(0, 0.25))
+	grow.add_point(Vector2(1, 1))
+	drift.scale_curve = CurveTexture.new()
+	(drift.scale_curve as CurveTexture).curve = grow
+	var fade := Gradient.new()
+	fade.offsets = [0.0, 0.2, 1.0]
+	fade.colors = [Color(1, 1, 1, 0), Color(1, 1, 1, 0.30), Color(1, 1, 1, 0)]
+	drift.color_ramp = GradientTexture1D.new()
+	(drift.color_ramp as GradientTexture1D).gradient = fade
+	smoke.process_material = drift
+	var puff := QuadMesh.new()
+	puff.size = Vector2(0.75, 0.75)
+	var soft := GradientTexture2D.new()
+	soft.fill = GradientTexture2D.FILL_RADIAL
+	soft.fill_from = Vector2(0.5, 0.5)
+	soft.fill_to = Vector2(0.5, 0.0)
+	soft.gradient = Gradient.new()
+	soft.gradient.colors = [Color.WHITE, Color(1, 1, 1, 0)]
+	var paint := StandardMaterial3D.new()
+	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	paint.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	paint.vertex_color_use_as_albedo = true
+	paint.albedo_color = Color("eef0f2")
+	paint.albedo_texture = soft
+	puff.material = paint
+	smoke.draw_pass_1 = puff
+	smoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return smoke
+
+
+## Vendors look up as the bike comes by, and wave when it is coming for them.
+func _tend_stalls(delta: float) -> void:
+	for v in vendors:
+		var node: Node3D = v.node
+		var seen := (player.global_position - node.global_position) * node.global_basis.orthonormalized()
+		var near := seen.length()
+		if near > 60.0:
+			continue
+		var called: bool = not expected_at.is_empty() and v.stall == expected_at
+		v.hail = move_toward(v.hail, 1.0 if called and near < 26.0 else 0.0, delta * 3.0)
+		v.gaze = lerpf(v.gaze, clampf(atan2(-seen.x, -seen.z), -0.9, 0.9) if near < 14.0 and seen.z < 1.0 else 0.0, 1.0 - exp(-4.0 * delta))
+		node.set_instance_shader_parameter("wave", smoothstep(0.0, 1.0, v.hail))
+		node.set_instance_shader_parameter("gaze", v.gaze)
+
+
 ## The customer steps outside when their parcel is on its way.
 func show_customer(at: Vector3, yaw: float, who: String) -> void:
 	if is_instance_valid(customer):
@@ -352,6 +434,7 @@ func _physics_process(delta: float) -> void:
 	_drive(delta)
 	_walk(delta)
 	_herd_life(delta)
+	_tend_stalls(delta)
 	if is_instance_valid(customer) and customer.visible:
 		var seen := (player.global_position - customer.global_position) * customer.global_basis.orthonormalized()
 		var hail := 1.0 if seen.length() < 26.0 else 0.0

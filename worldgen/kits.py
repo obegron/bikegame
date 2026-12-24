@@ -1306,6 +1306,286 @@ def karst(seed=0, rad=10.0, hh=30.0):
     return m
 
 
+def ball(m, x, y, z, s, col, mat="paint"):
+    with m(T(x, y, z)):
+        m.lathe([(0, -s), (s * .8, -s * .55), (s, 0), (s * .8, s * .55), (0, s)], mat, col, 8)
+
+
+def parasol(m, x, z, y=2.2, rad=1.15, cols=("e0523a", "f6f0e0")):
+    m.tube([(x, 0, z), (x, y + .30, z)], .024, "paint", hexc("e8e2d2"), 6)
+    n = 16
+    P = [(x + math.cos(i * 2 * math.pi / n) * rad, y - .05 * (i % 2), z + math.sin(i * 2 * math.pi / n) * rad) for i in range(n)]
+    for i in range(n):
+        a, b = P[i], P[(i + 1) % n]
+        c = hexc(cols[(i // 2) % len(cols)])
+        mid = lambda p: (x + (p[0] - x) * .52, y + .27, z + (p[2] - z) * .52)
+        m.poly([b, a, mid(a), mid(b)], "cloth", c)
+        m.poly([mid(b), mid(a), (x, y + .42, z)], "cloth", c)
+        dn = lambda p: (p[0], p[1] - .13, p[2])
+        m.poly([dn(b), dn(a), a, b], "cloth", c * .92)
+
+
+def cart_body(m, col, trim, w=1.55, d=.74, top="metal"):
+    """Pushcart: painted box on bicycle wheels with a push bar."""
+    m.box((0, .68, 0), (w, .52, d), "paint", hexc(col), ch=.015)
+    for y in (.44, .92):
+        m.box((0, y, 0), (w + .05, .05, d + .05), "paint", hexc(trim))
+    m.box((0, .955, 0), (w + .10, .03, d + .10), top, hexc("c9ced0") if top == "metal" else CREAM)
+    for x in (-w * .30, w * .30):
+        for z in (-d / 2 - .035, d / 2 + .035):
+            ring = [(x + math.cos(a) * .27, .27 + math.sin(a) * .27, z) for a in np.linspace(0, 2 * math.pi, 19)]
+            m.tube(ring, .022, "paint", hexc("26282a"), 5)
+            for k in range(5):
+                a = k * math.pi / 5
+                m.tube([(x + math.cos(a) * .26, .27 + math.sin(a) * .26, z), (x - math.cos(a) * .26, .27 - math.sin(a) * .26, z)], .006, "metal", hexc("c9ced0"), 3)
+    for z in (-d * .36, d * .36):
+        m.tube([(w / 2, .86, z), (w / 2 + .24, .98, z)], .018, "metal", hexc("9aa0a2"), 5)
+    m.tube([(w / 2 + .24, .98, -d * .40), (w / 2 + .24, .98, d * .40)], .022, "paint", hexc(trim), 6)
+    m.box((0, .68, d / 2 + .055), (w - .10, .34, .03), "paint", hexc("fbf2dc"))
+
+
+def pan(m, x, z, y=.98, rad=.24, fill="d99a3a"):
+    m.box((x, y + .03, z), (rad * 1.5, .06, rad * 1.5), "paint", IRON)
+    with m(T(x, y + .05, z)):
+        m.lathe([(rad * .5, 0), (rad * .85, .05), (rad, .12), (rad * .95, .12), (rad * .80, .08), (0, .08)], "metal", hexc("4a4a4c"), 16)
+        m.lathe([(rad * .86, .095), (0, .096)], "paint", hexc(fill), 16)
+
+
+def jar(m, x, z, y, col, s=1.0, lid="c8483a"):
+    with m(T(x, y, z)):
+        m.lathe([(0, 0), (.062 * s, 0), (.066 * s, .02), (.066 * s, .15 * s), (.05 * s, .18 * s)], "paint", hexc(col), 10)
+        m.lathe([(.054 * s, .18 * s), (.054 * s, .215 * s), (0, .22 * s)], "paint", hexc(lid), 10)
+
+
+def skewer(m, a, b, cols, s=.026):
+    """A stick from a to b with morsels along its upper part."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    m.tube([a, b], .006, "timber", (1.3, 1.2, .9), 4)
+    for i, c in enumerate(cols):
+        ball(m, *(a + (b - a) * (.42 + .56 * i / max(1, len(cols) - 1))), s, hexc(c) if isinstance(c, str) else c)
+
+
+def cart_fishball(seed=0):
+    m = Mesh(); r = np.random.default_rng(seed)
+    cart_body(m, "f2b93a", "c8483a")
+    pan(m, -.42, -.02)
+    for _ in range(16):
+        a, q = r.uniform(0, 6.28), .19 * math.sqrt(r.random())
+        ball(m, -.42 + math.cos(a) * q, 1.135, -.02 + math.sin(a) * q, .030, hexc(r.choice(["f3dfae", "eec987", "e8b05a"])))
+    m.box((.13, .99, -.02), (.42, .03, .46), "metal", hexc("c9ced0"))
+    for i in range(5):  # kwek-kwek: quail eggs in orange batter
+        for j in range(5):
+            ball(m, -.02 + i * .075, 1.035 + .035 * ((i + j) % 2), -.17 + j * .075, .036, hexc("ee7a24") * r.uniform(.9, 1.1))
+    for i, c in enumerate(("8a3018", "c8641e", "3a2016")):
+        jar(m, .46 + (i % 2) * .15, .24 - i * .17, .97, c, 1.05, lid="e8e2d2")
+    with m(T(.62, .97, -.24)):
+        m.lathe([(0, 0), (.055, 0), (.065, .14)], "metal", hexc("c9ced0"), 10)
+    for k in range(9):
+        m.tube([(.62, .99, -.24), (.62 + math.cos(k) * .06, 1.26, -.24 + math.sin(k) * .06)], .004, "timber", (1.3, 1.2, .9), 3)
+    for k in range(4):
+        skewer(m, (-.12 + k * .11, 1.0, .30), (-.15 + k * .11, 1.24, .22), ["eec987"] * 4 if k % 2 else ["ee7a24"] * 3)
+    parasol(m, .10, -.34, 2.15, 1.12, ("e0523a", "f6f0e0"))
+    return m
+
+
+def cart_ihaw(seed=0):
+    """Charcoal grill under a striped tarpaulin: isaw, barbecue and grilled squid."""
+    m = Mesh(); r = np.random.default_rng(seed)
+    for sx in (-1, 1):
+        for z, hh in ((-.42, 2.45), (.42, 2.18)):
+            bamboo(m, (sx * .98, 0, z), (sx * .98, hh, z), .028)
+    with m(T(0, 0, -.44)):
+        awning(m, 0, 2.48, 2.15, 1.15, AWN[1], .32)
+    for x in (-.80, .10):
+        for z in (-.18, .22):
+            m.box((x, .40, z), (.04, .80, .04), "metal", hexc("5a5a5c"))
+    m.box((-.35, .80, .02), (1.02, .16, .50), "metal", hexc("4c4a4a"), skip="Y")
+    m.box((-.35, .835, .02), (.94, .03, .42), "paint", hexc("2b2522"))
+    for _ in range(34):
+        m.box((-.35 + r.uniform(-.44, .44), .856, .02 + r.uniform(-.18, .18)), (.055, .03, .05), "glow", hexc(r.choice(["ff5a1e", "ff8a2a", "e03a14"])) * r.uniform(.6, 1.0))
+    meat = [["a8542a", "7a3418", "a8542a", "8a3e1e"], ["c98a4a", "b8743a", "c98a4a", "b8743a", "c98a4a"], ["9a3f2a", "d8a03a", "9a3f2a", "5f8a3a"]]
+    for i in range(10):
+        x = -.80 + i * .10
+        skewer(m, (x, .92, .46), (x + r.uniform(-.02, .02), .92, -.16), meat[i % 3], .030)
+    m.box((.60, .42, .02), (.66, .84, .60), "planks", (1.1, 1.0, .85), ch=.01)
+    m.poly([(.32, .85, .28), (.88, .85, .28), (.88, .85, -.24), (.32, .85, -.24)], "paint", hexc("5f9a3c"))
+    for i in range(6):
+        skewer(m, (.36 + i * .085, .88, .27), (.37 + i * .085, .88, -.18), [["b8483a", "c8604a", "b8483a"], ["d8b890", "c9a074", "d8b890", "c9a074"]][i % 2], .028)
+    jar(m, .84, -.12, .85, "6a2a1a"); jar(m, .84, .06, .85, "e8dcc0")
+    m.box((.60, .52, .335), (.62, .34, .03), "paint", hexc("fbf2dc"))
+    m.box((0, 1.80, .50), (1.95, .30, .035), "wood", (1.05, 1, .9)); m.box((0, 1.80, .52), (1.88, .24, .01), "paint", hexc("fbf2dc"))
+    return m
+
+
+def cart_sorbetes(seed=0):
+    """The hand-painted ice cream cart, three flavours under silver lids."""
+    m = Mesh()
+    cart_body(m, "f8f0dc", "2f8fb0")
+    for i, c in enumerate(("8a5ab0", "f4c430", "f6e6d0")):  # ube, mango, coconut
+        x = -.48 + i * .46
+        with m(T(x, .97, -.02)):
+            m.lathe([(.18, 0), (.18, .10)], "paint", hexc(c), 16)
+            m.lathe([(.195, .10), (.195, .14), (.14, .24), (.05, .30), (.03, .36), (0, .37)], "metal", hexc("d5dadc"), 16)
+    for sx in (-1, 1):  # painted sunbursts at the ends of the panel
+        for k in range(9):
+            a = math.pi * k / 8
+            m.poly([(sx * .755, .47, .378), (sx * .755 - math.cos(a - .13) * .20 * sx, .47 + math.sin(a - .13) * .20, .378), (sx * .755 - math.cos(a + .13) * .20 * sx, .47 + math.sin(a + .13) * .20, .378)][::-sx], "paint", hexc(FLAGS[k % 5]))
+    for k in range(6):  # cones, stacked
+        with m(T(.70, 1.0 + k * .045, .25)):
+            m.lathe([(0, 0), (.045, .11), (.04, .11), (0, .03)], "paint", hexc("d99a4e") * (1 - .05 * (k % 2)), 9)
+    parasol(m, .05, -.35, 2.18, 1.18, ("8a5ab0", "f4c430", "f6f0e0", "e88bb0"))
+    with m(T(-.82, 1.06, .20)):
+        m.lathe([(.07, 0), (.05, .05), (.03, .09), (0, .10)], "metal", hexc("d8a83a"), 10)
+    return m
+
+
+def cart_taho(seed=0):
+    """Warm bean curd carried in two aluminium pails on a shoulder pole."""
+    m = Mesh()
+    for x, lid in ((-.55, False), (.55, True)):
+        with m(T(x, 0, 0)):
+            m.lathe([(.21, .02), (.23, .06), (.23, .60), (.245, .62), (.245, .66)], "metal", hexc("d2d7d9"), 18)
+            for y in (.18, .46):
+                m.lathe([(.236, y), (.240, y + .015), (.236, y + .03)], "metal", hexc("aab0b2"), 18)
+            m.lathe([(.235, .64), (.10, .70), (0, .71)] if lid else [(.225, .60), (0, .605)], "metal" if lid else "paint", hexc("dfe3e4" if lid else "fbf4e4"), 18)
+        for s in (-1, 1):
+            m.tube([(x, .66, s * .23), (x, 1.02, 0)], .008, "paint", hexc("8a6a42"), 4)
+    m.tube([(-.86, 1.00, 0), (0, 1.07, 0), (.86, 1.00, 0)], .026, "timber", (1.2, 1.1, .85), 7)
+    m.box((0, .24, -.05), (.46, .48, .36), "planks", (1.1, 1.02, .85), ch=.01)
+    jar(m, -.12, .0, .48, "6a3214", 1.25); jar(m, .06, .0, .48, "e9dfd0", 1.25)  # syrup and sago pearls
+    for k in range(5):
+        with m(T(.18, .48 + k * .03, -.10)):
+            m.lathe([(0, 0), (.030, 0), (.040, .09)], "paint", hexc("f2f4f2"), 9)
+    m.box((0, .27, .145), (.92, .28, .025), "paint", hexc("fbf2dc"))
+    return m
+
+
+def cart_turon(seed=0):
+    """Banana cue and turon, crackling in brown sugar."""
+    m = Mesh(); r = np.random.default_rng(seed)
+    cart_body(m, "7fb84a", "f4c430", top="planks")
+    pan(m, -.46, 0, rad=.25, fill="b8641e")
+    for i in range(6):
+        with m(T(-.46 + r.uniform(-.12, .12), 1.13, r.uniform(-.12, .12)) @ R("y", r.uniform(0, 180))):
+            m.box((0, 0, 0), (.13, .035, .05), "paint", hexc("c8742a"), ch=.012)
+    m.box((.24, .985, .0), (.74, .025, .56), "paint", hexc("5f9a3c"))
+    for i in range(5):  # skewered, caramelised bananas
+        x = -.06 + i * .085
+        skewer(m, (x, 1.02, .30), (x, 1.05, -.20), [hexc("d8872a") * q for q in (1, .82, 1.05)], .040)
+    for k in range(3):
+        for i in range(4 - k):
+            with m(T(.56, 1.02 + k * .045, -.16 + i * .095 + k * .047)):
+                m.box((0, 0, 0), (.22, .045, .075), "paint", hexc("cf8434") * r.uniform(.88, 1.1), ch=.015)
+    for k in range(7):  # a hand of saba on the parasol pole
+        a = k * .5 - 1.5
+        m.tube([(.10, 1.62, -.30), (.10 + math.sin(a) * .09, 1.54, -.24), (.10 + math.sin(a) * .10, 1.44, -.23)], [.012, .024, .010], "paint", hexc("e8c83a"), 6)
+    parasol(m, .10, -.34, 2.15, 1.12, ("2f8fb0", "f4c430"))
+    return m
+
+
+def cart_buko(seed=0):
+    """Young coconuts, opened while you wait."""
+    m = Mesh(); r = np.random.default_rng(seed)
+    cart_body(m, "2f8f7a", "f4c430", top="planks")
+    g = ["6fa544", "7db34e", "5d9440", "8abf58"]
+    for lay, (nx, nz) in enumerate(((5, 3), (4, 2), (2, 1))):
+        for i in range(nx):
+            for j in range(nz):
+                ball(m, -.18 + (i - (nx - 1) / 2) * .20, 1.07 + lay * .15, (j - (nz - 1) / 2) * .20, .108, hexc(r.choice(g)))
+    for x, z in ((.52, .16), (.66, -.06)):  # two cut open, with straws
+        with m(T(x, .97, z)):
+            m.lathe([(0, 0), (.075, .02), (.105, .10), (.085, .17), (.05, .175), (.045, .12), (0, .12)], "paint", hexc("f3ecd6"), 11)
+            m.lathe([(.0, 0), (.08, .02), (.109, .09), (.106, .11)], "paint", hexc("7db34e"), 11)
+        m.tube([(x, 1.10, z), (x + .05, 1.27, z + .02)], .007, "paint", hexc("e0523a"), 4)
+    for sx in (-1, 1):
+        bamboo(m, (sx * .72, .95, -.30), (sx * .72, 2.12, -.30), .024)
+        bamboo(m, (sx * .72, .95, .30), (sx * .72, 1.98, .30), .024)
+    for i in range(12):  # palm-leaf roof
+        x0, x1 = -.98 + i * .163, -.98 + (i + 1.12) * .163
+        j = r.uniform(-.05, .05); c = np.ones(3) * r.uniform(.85, 1.12)
+        m.poly([(x0, 1.86 + j, .66), (x1, 1.86 - j, .66), (x1, 2.28, -.05), (x0, 2.28, -.05)], "thatch", c)
+        m.poly([(x1, 2.02 + j, -.62), (x0, 2.02 - j, -.62), (x0, 2.28, -.05), (x1, 2.28, -.05)], "thatch", c * .9)
+    return m
+
+
+def tindahan(seed=0, w=3.2, d=2.4, roof="nipa"):
+    """Neighbourhood store the size of a wardrobe: grille, counter, sachets and cold drinks."""
+    h = House(seed, w, d); m, r = h.m, h.r
+    m.box((0, -.9, 0), (w + .5, 2.1, d + .7), "stone", (1.0, .98, .95), ch=.02)
+    f, top = .16, 3.06
+    wallm = "timber" if roof == "nipa" else "planks_paint"
+    wc = (1.12, 1.06, .82) if roof == "nipa" else CREAM
+    ow = w - .62
+    for side in ("front", "back", "right", "left"):
+        front = side == "front"
+        sw = w if side in ("front", "back") else d
+        with m(h.face(side)):
+            holes = [(0, 1.0, ow, 1.22, False)] if front else ([(0, 1.25, .8, .75, False)] if side in ("right", "left") else [])
+            wall(m, sw, f, top, holes, wallm, depth=.06, col=wc)
+            for x in (-sw / 2, sw / 2):
+                m.box((x, (f + top) / 2, .0), (.10, top - f, .10), "wood")
+            if side in ("right", "left"):
+                m.poly([(-.4, 1.25, -.05), (.4, 1.25, -.05), (.4, 2.0, -.05), (-.4, 2.0, -.05)], "paint", hexc("3a2c24"))
+                for k in range(5):
+                    m.box((-.32 + k * .16, 1.62, .0), (.02, .75, .02), "timber")
+            if not front:
+                continue
+            # inside: shelves of tins, bottles and packets, lit by a bare bulb
+            m.poly([(-ow / 2, 1.0, -.62), (ow / 2, 1.0, -.62), (ow / 2, 2.22, -.62), (-ow / 2, 2.22, -.62)], "wood", (.75, .66, .54))
+            for s in (-1, 1):
+                m.poly([(s * ow / 2, 1.0, -.06), (s * ow / 2, 1.0, -.62), (s * ow / 2, 2.22, -.62), (s * ow / 2, 2.22, -.06)][::-s], "wood", (.6, .52, .42))
+            for j, y in enumerate((1.10, 1.46, 1.82)):
+                m.box((0, y, -.48), (ow, .03, .26), "wood", (1.1, 1, .85))
+                x = -ow / 2 + .09
+                while x < ow / 2 - .06:
+                    c = hexc(FLAGS[int(r.integers(6))]) * r.uniform(.85, 1.1)
+                    if r.random() < .45:
+                        with m(T(x, y + .015, -.46)):
+                            m.lathe([(.045, 0), (.045, .13), (.020, .19), (.020, .23), (0, .235)], "paint", c, 8)
+                        x += .115
+                    else:
+                        q = r.uniform(.10, .17)
+                        m.box((x + q / 2 - .05, y + .015 + .10, -.46), (q, .20, .10), "paint", c)
+                        x += q + .02
+            ball(m, 0, 2.10, -.28, .045, hexc("ffd89a"), "glow")
+            k = int(ow / .15)
+            for i in range(k + 1):
+                if abs(-ow / 2 + ow * i / k) > .24 or i == 0:  # a gap to hand things through
+                    m.box((-ow / 2 + ow * i / k, 1.61, .0), (.014, 1.22, .014), "metal", hexc("f4f0e4"), skip="yY")
+            for y in (1.30, 1.90):
+                m.box((0, y, .0), (ow, .014, .014), "metal", hexc("f4f0e4"))
+            m.box((0, .98, .16), (ow + .24, .06, .46), "wood", (1.1, 1.02, .88))
+            for i in range(5):
+                jar(m, -ow * .40 + i * ow * .17, .22, 1.01, ["d8432f", "f2c23a", "e88bb0", "7fb84a", "f6f0e0"][(i + seed) % 5], 1.15, ["2f8fb0", "c8483a"][i % 2])
+            for i in range(int(ow / .15)):  # sachets in strips
+                x, c = -ow / 2 + .09 + i * .15, hexc(FLAGS[(i * 5 + seed) % 6])
+                for j in range(int(r.integers(3, 7))):
+                    m.poly([(x - .048, 2.10 - j * .105, .035), (x + .048, 2.10 - j * .105, .035), (x + .048, 2.20 - j * .105, .035), (x - .048, 2.20 - j * .105, .035)], "paint", c * (.84 + .3 * (j % 2)))
+            with m(T(0, 2.25, .06) @ R("x", -72)):  # shutter propped up as an awning
+                m.box((0, -.50, 0), (ow + .16, 1.0, .04), "planks", hexc(["7fb8c4", "f0c860", "d98a70"][seed % 3]) * 1.5)
+            for s in (-1, 1):
+                m.tube([(s * ow * .46, 1.05, .10), (s * ow * .46, 1.93, .96)], .016, "timber", n=5)
+            m.box((0, 2.52, .11), (w - .3, .36, .05), "wood", ch=.01); m.box((0, 2.52, .14), (w - .4, .28, .01), "paint", hexc("fbf2dc"))
+            star(m, w * .5 - .1, 2.05, .30, .20, ["ffd268", "ff8f6a", "9fe0c0"][seed % 3])
+            # bench on one side, soft-drink cases on the other
+            m.box((-w * .27, .50, .92), (1.2, .06, .30), "planks", (1.1, 1, .85), ch=.01)
+            for s in (-1, 1):
+                m.box((-w * .27 + s * .48, .30, .92), (.06, .40, .26), "wood")
+            for lay in range(2):
+                y = .27 + lay * .25
+                c = hexc(["d8432f", "2f8fb0"][(lay + seed) % 2])
+                m.box((w * .34, y, .62), (.46, .22, .34), "paint", c, ch=.01)
+                for a in range(4):
+                    for b in range(3):
+                        with m(T(w * .34 - .165 + a * .11, y + .08, .52 + b * .10)):
+                            m.lathe([(.032, 0), (.032, .07), (.014, .14), (.014, .17), (0, .172)], "paint", hexc(["6a3a1e", "4f8a4a"][(lay + seed) % 2]), 7)
+    if roof == "nipa":
+        thatch(m, r, h, top + .02, 1.25, .42, w, d)
+    else:
+        gable_roof(h, top, .55, .42, .4, along="x", mat=["tinblue", "tin", "tingrey"][seed % 3], board="trim", thick=.05, sag=.02)
+    return m
+
+
 # ================================================================== Vernara
 
 def laundry(m, r, u0, u1, v, z=.55):
@@ -1917,6 +2197,8 @@ KITS = {
         "house_4": (barrio_house, dict(seed=4, w=6.6, d=8)), "house_5": (barrio_house, dict(seed=5, w=7.2, d=8, floors=2)), "house_6": (barrio_house, dict(seed=6, w=6.2, d=7.5, floors=2)),
         "shop_0": (bahay_na_bato, dict(seed=20, w=8.6, d=8.5, shop=True)), "shop_1": (barrio_house, dict(seed=21, w=7.0, d=8, floors=2, shop=True)), "shop_2": (barrio_house, dict(seed=22, w=7.4, d=8, shop=True)),
         "church": (mayari_church, {}), "court": (court, {}), "kiosk": (kiosk, {}), "parol": (parol_lamp, {}), "banderitas": (banderitas, {}),
+        "cart_fishball": (cart_fishball, {}), "cart_ihaw": (cart_ihaw, {}), "cart_sorbetes": (cart_sorbetes, {}), "cart_taho": (cart_taho, {}), "cart_turon": (cart_turon, {}), "cart_buko": (cart_buko, {}),
+        "tindahan_0": (tindahan, dict(seed=0)), "tindahan_1": (tindahan, dict(seed=1, roof="tin")), "tindahan_2": (tindahan, dict(seed=2, w=3.6, roof="tin")), "tindahan_3": (tindahan, dict(seed=4, w=3.4)),
         **{f"bangka_{i}": (bangka, dict(seed=i)) for i in range(4)}, **{f"paraw_{i}": (bangka, dict(seed=i, sail=True)) for i in range(2)},
         "karst_0": (karst, dict(seed=1, rad=9, hh=26)), "karst_1": (karst, dict(seed=5, rad=13, hh=38)), "karst_2": (karst, dict(seed=9, rad=7, hh=17)),
     },

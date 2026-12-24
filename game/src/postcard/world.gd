@@ -115,6 +115,8 @@ func _stops(source: Array) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for s: Dictionary in source:
 		out.append({"name": String(s.name), "position": Vector3(s.position[0], s.position[1], s.position[2]), "bridge": true})
+		if s.has("dish"):
+			out[-1].dish = String(s.dish)
 	return out
 
 

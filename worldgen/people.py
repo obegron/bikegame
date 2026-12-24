@@ -532,5 +532,16 @@ TOWN = {
         W(skin="fair", hair="crop", hair_col="b5733a", top="shirt", top_col="a8c4a0", short_sleeves=True, bottom="shorts", bottom_col="7a6a50", bag="pack", bag_col="c9553a", hat="straw", hat_col="4a6da7", scale=1.04),
     ],
 }
+# Street-food sellers and storekeepers, who stay beside their stalls
+VENDORS = {
+    "kanor": W(skin="brown", hair="crop", hair_col="2a2420", tash="2a2420", hat="cap", hat_col="f2b93a", top="shirt", top_col="8fc4d8", short_sleeves=True, apron="c8483a", bottom="shorts", bottom_col="4a4a48", shoes="sandal", belly=.03, wide=1.05, scale=.95),
+    "nena": W(skin="tan", fem=True, age=1, hair="bun", hair_col="3a302c", top="blouse", top_col="f0a04a", top_col2="fbe6c8", pattern="floral", short_sleeves=True, apron="2f7f7a", bottom="skirt", bottom_col="5a4a6a", skirt_len=.32, shoes="sandal", wide=1.08, belly=.02, smile=1.0, scale=.89),
+    "boy": W(skin="brown", hair="tousled", hair_col="17120f", hat="straw", hat_col="8a5ab0", top="tee", top_col="f6f0e0", top_col2="8a5ab0", pattern="stripes", bottom="shorts", bottom_col="35549a", shoes="sandal", smile=1.0, scale=.95),
+    "ruben": W(skin="brown", age=1, hair="crop", hair_col="cfc9bf", hat="salakot", top="shirt", top_col="f3ead8", short_sleeves=True, bottom="shorts", bottom_col="7a6a50", shoes="sandal", smile=1.0, scale=.93),
+    "fe": W(skin="tan", fem=True, hair="pony", hair_col="1a1412", hat="cap", hat_col="e88bb0", top="tee", top_col="5aa05a", apron="f6e8c8", bottom="shorts", bottom_col="4a6080", shoes="sandal", smile=1.0, scale=.91),
+    "jun": W(skin="brown", hair="crop", hair_col="17120f", stubble=True, top="tee", top_col="e0523a", bottom="shorts", bottom_col="6b7a4a", shoes="sandal", scale=.97),
+    "puring": W(skin="tan", fem=True, age=1, hair="bob", hair_col="b9b2aa", glasses="7a3b30", top="blouse", top_col="b86a9a", top_col2="fbe6c8", pattern="floral", short_sleeves=True, bottom="skirt", bottom_col="37506b", skirt_len=.30, shoes="sandal", smile=1.0, scale=.88),
+    "ben": W(skin="tan", age=1, hair="crop", hair_col="a59c90", glasses="2a2a2e", top="shirt", top_col="6fa8a0", top_col2="f6ecd8", pattern="check", short_sleeves=True, bottom_col="5a5248", shoes="sandal", belly=.035, wide=1.06, scale=.94),
+}
 # Two neighbours known by name in Mayari
 TOWN["mayari"] += [CUSTOMERS.pop("ising"), CUSTOMERS.pop("joaquin")]
