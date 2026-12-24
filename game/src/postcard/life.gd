@@ -20,7 +20,8 @@ const BREEDS := {
 	"horse": {"tamrit": ["camel"], "*": ["horse", "horse", "horse_grey"]},
 	"cow": {"alpen": ["cow_alp"], "tulpen": ["cow_black", "cow"], "*": ["cow"]},
 	"goose": {"tamrit": ["goat", "goat_brown"], "*": ["goose"]},
-	"goat": {"*": ["goat", "goat_brown"]}, "hen": {"*": ["hen", "hen", "rooster"]}, "cat": {"*": ["cat", "cat_grey"]},
+	"goat": {"*": ["goat", "goat_brown"]}, "hen": {"mayari": ["hen", "hen_red", "hen_red", "hen_black"], "*": ["hen", "hen", "rooster"]}, "rooster": {"mayari": ["rooster", "rooster_white"], "*": ["rooster"]},
+	"pig": {"*": ["pig", "pig_spot", "pig_black"]}, "piglet": {"*": ["piglet", "piglet_spot"]}, "cat": {"*": ["cat", "cat_grey"]},
 }
 
 var world: PostcardWorld
@@ -291,7 +292,7 @@ func _spawn_animals() -> void:
 		node.add_to_group("grazer")
 		add_child(node)
 		_herd.append({"node": node, "home": node.position, "goal": node.position, "hip": hip, "rest": _rng.randf_range(0.0, 9.0), "phase": _rng.randf(), "stride": 0.0,
-			"graze": 0.0, "clock": _rng.randf() * 40.0, "eats": breed not in ["cat", "cat_grey", "dog", "camel"]})
+			"graze": 0.0, "clock": _rng.randf() * 40.0, "roam": float(a[4]) if a.size() > 4 else (2.4 if hip > 0.5 else 1.5), "eats": breed not in ["cat", "cat_grey", "dog", "camel"]})
 
 
 ## Graze, look up when the bike passes, and now and then stroll a few steps.
@@ -308,7 +309,7 @@ func _herd_life(delta: float) -> void:
 		var gap := (goal - node.global_position) * Vector3(1, 0, 1)
 		var moving := gap.length() > 0.12
 		if not moving and a.rest <= 0.0:
-			var roam := 2.4 if a.hip > 0.5 else 1.5
+			var roam: float = a.roam
 			var spot: Vector3 = a.home + Vector3(_rng.randf_range(-roam, roam), 0, _rng.randf_range(-roam, roam))
 			spot.y = world.ground_height_at(spot.x, spot.z)
 			if absf(spot.y - a.home.y) < 0.5:

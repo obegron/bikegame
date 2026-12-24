@@ -202,6 +202,39 @@ def goat(coat="efe6d6", dark="6b4a34"):
     return c, rig
 
 
+def pig(coat="eab0a2", spot=None, level=.12, seed=1.7):
+    """Backyard pig: barrel on short legs, floppy ears, busy snout."""
+    pat = patches(coat, spot or coat, 7.0, level, seed)
+
+    def dye(p, n):
+        lo = ss(.26, .06, p[:, 1])[:, None] * .35
+        return pat(p, n) * (1 - lo) + hexc("8a6a52") * lo
+    c, rig = quad(dict(H=.30, zf=.25, zb=.31, x=.118, h=.020, coat=dye, rough=.62, hoof="4a3a34", cloven=True, k=.14,
+                       trunk=[((0, .455, .21), (.180, .200, .235)), ((0, .430, -.06), (.212, .222, .350)), ((0, .465, -.30), (.190, .200, .210))],
+                       neck=([(0, .49, .28), (0, .51, .40), (0, .52, .48)], [.175, .150, .125]),
+                       front=[.080, .056, .040, .043], hind=[.115, .084, .054, .040, .043]))
+    pink = hexc("e79a90") if spot != "2e2a2c" or coat != "3a3638" else hexc("6a5654")
+    head = join(cap((0, .535, .49), (0, .470, .665), .126, .068), mirror(ell((.062, .475, .53), (.066, .072, .085))), k=.05)
+    c.add(head, .0125, dye, .62, (3, 1), True)
+    snout = cut(ell((0, .458, .728), (.060, .052, .030)), mirror(ell((.021, .462, .760), (.0105, .015, .014))), k=.006)
+    c.add(join(snout, cap((0, .468, .66), (0, .460, .715), .062, .052), k=.012), .0085, lambda p, n: pat(p, n) * (1 - ss(.700, .716, p[:, 2])[:, None]) + pink * ss(.700, .716, p[:, 2])[:, None], .45, (3, 1), True)
+    c.add(mirror(chain([V(.066, .640, .500), V(.112, .668, .545), V(.128, .625, .610), V(.122, .570, .640)], [.026, .046, .036, .008], k=.02)), .0095, lambda p, n: dye(p, n) * .88, .7, (3, 1), True)
+    c.add(eye(c, .080, .565, .612, .0125), .005, dye, .6, (3, 1))
+    c.add(cap((-.030, .416, .690), (.030, .416, .690), .008), .006, hexc("6a3f3a"), .7, (3, 1))
+    t = np.linspace(0, 1, 13)
+    c.add(chain([V(.030 * math.sin(a * 9.4) * min(1, a * 4), .575 + .030 * math.cos(a * 9.4) * min(1, a * 4), -.49 - .085 * a) for a in t], [.013 - .008 * a for a in t], k=.004), .0065, dye, .7, (4, lambda p: ss(-.49, -.53, p[:, 2])), True)
+    rig.update(tail=[.575, -.49], graze=.62, length=1.25)
+    return c, rig
+
+
+def small(built, k, coarse=1.5):
+    """The young of any animal: the same sculpture, scaled down."""
+    c, rig = built
+    for i, (shape, h, col, rough, (reg, w), solid) in enumerate(c.pieces):
+        c.pieces[i] = (shape.moved(S(k)), h * k * coarse, (lambda p, n, f=col: f(p / k, n)) if callable(col) else col, rough, (reg, (lambda p, f=w: f(p / k)) if callable(w) else w), solid)
+    return c, {a: ([q * k for q in b] if isinstance(b, (list, tuple)) else (b if a == "graze" else b * k)) for a, b in rig.items()}
+
+
 def reindeer():
     k = hexc("8c7058")
 
@@ -312,8 +345,10 @@ def goose():
     return c, rig
 
 
-def rooster(hen=False):
+def rooster(hen=False, chick=False, coat=None):
     body, neckc, tailc = (hexc("b5642e"), hexc("d9943e"), hexc("2f5a4c")) if not hen else (hexc("f0e6d2"), hexc("e0c48e"), hexc("c9a878"))
+    if coat:
+        body, neckc, tailc = (hexc(q) for q in coat)
 
     def dye(p, n):
         w = ss(.25, .34, p[:, 1])[:, None] * ss(.0, .06, p[:, 2])[:, None]
@@ -326,8 +361,10 @@ def rooster(hen=False):
     c.add(cap((0, .374, .143), (0, .368, .170), .0085, .0025), .0034, hexc("e2b04a"), .4, (3, 1))
     red = hexc("cf3328")
     s = .6 if hen else 1.0
-    c.add(join(*[ell((0, .402 + .008 * s * (1 - abs(i - 1.5) / 1.5), .146 - i * .015), (.0045, .0145 * s, .0100)) for i in range(4)], k=.006), .0038, red, .55, (3, 1))
-    c.add(mirror(ell((.007, .347, .142), (.0060, .0145 * s, .0080))), .0036, red, .55, (3, 1))
+    if not chick:
+        c.add(join(*[ell((0, .402 + .008 * s * (1 - abs(i - 1.5) / 1.5), .146 - i * .015), (.0045, .0145 * s, .0100)) for i in range(4)], k=.006), .0038, red, .55, (3, 1))
+    if not chick:
+        c.add(mirror(ell((.007, .347, .142), (.0060, .0145 * s, .0080))), .0036, red, .55, (3, 1))
     c.add(mirror(ell((.0205, .383, .130), .0046)), .002, DARK, .08, (3, 1))
     if hen:
         c.add(ell((0, .245, -.095), (.022, .045, .045)), .008, tailc, .9, (4, 1), True)
@@ -343,4 +380,8 @@ BEASTS = {
     "cow_black": (cow, dict(base="f3efe8", spot="1f1c1c")), "carabao": (cow, dict(buffalo=True)), "camel": (camel, {}), "goat": (goat, {}), "goat_brown": (goat, dict(coat="7a563a", dark="2f221a")),
     "reindeer": (reindeer, {}), "dog": (dog, {}), "dog_shiba": (dog, dict(coat="c87a3a", ears="up")), "dog_grey": (dog, dict(coat="5a5c62", light="f0ece4", ears="up")),
     "cat": (cat, {}), "cat_grey": (cat, dict(coat="8a8a8e", stripe="56565c")), "goose": (goose, {}), "rooster": (rooster, {}), "hen": (rooster, dict(hen=True)),
+    "hen_red": (rooster, dict(hen=True, coat=("a8562c", "c87a3a", "5a3020"))), "hen_black": (rooster, dict(hen=True, coat=("3a3438", "6a4a34", "242024"))), "rooster_white": (rooster, dict(coat=("ece2cc", "e8b85a", "2a3a44"))),
+    "chick": (lambda: small(rooster(hen=True, chick=True, coat=("f6d668", "f8de7c", "ecc452")), .46, 1.7), {}),
+    "pig": (pig, {}), "pig_spot": (pig, dict(spot="3c3432")), "pig_black": (pig, dict(coat="3a3638", spot="2e2a2c")),
+    "piglet": (lambda: small(pig(), .42), {}), "piglet_spot": (lambda: small(pig(spot="3c3432", seed=3.1), .42), {}),
 }

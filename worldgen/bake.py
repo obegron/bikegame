@@ -384,22 +384,24 @@ class Bake:
         self.vendors, self.carts = [], []
         k = self.L["kit"]
         for name, dish, rn, t, side, piece, who in self.L.get("vendors", []):
-            store = piece.startswith("tindahan")
-            w, d = (KIT[k][piece]["w"] - .7, 2.4) if store else (1.75, .8)
+            pen = piece == "pigpen"
+            store = pen or piece.startswith("tindahan")
+            w, d = (4.8, 3.8) if pen else ((KIT[k][piece]["w"] - .7, 2.4) if store else (1.75, .8))
             full, spots = f"{k}/{piece}", [0] + [s * q * .006 for q in range(1, 90) for s in (1, -1)]
             for dt in spots:
                 if not .03 < t + dt < .97:
                     continue
                 r, i, p, tan, n = self.spot(rn, t + dt, side)
                 reach = max(r["walk"], .9)
-                off = r["hw"] + (reach + .55 + d / 2 if store else (reach - d / 2 - .05 if r["town"] else 1.15))
+                off = r["hw"] + (reach + (1.6 if pen else .55) + d / 2 if store else (reach - d / 2 - .05 if r["town"] else 1.15))
                 c = p + n * off
                 yaw = math.atan2(-n[0], -n[1])
                 along = np.array([math.cos(yaw), -math.sin(yaw)])
                 man = p + n * (r["hw"] + reach + .1) - along * (w / 2 + .35) if store else c - along * (w / 2 + .42)
                 a = self.cells(c[0], c[1], yaw, w + (.5 if store else .1), d + (.5 if store else 0))
                 b = self.cells(man[0], man[1], yaw, .6, .6)
-                if a is None or b is None or self.occ[a].any() or self.occ[b].any() or self.sdf_half[a].min() < .45:
+                b = a if pen else b
+                if a is None or b is None or not len(b[0]) or self.occ[a].any() or self.occ[b].any() or self.sdf_half[a].min() < .45:
                     continue
                 if bilinear(self.base, c[0], c[1]) < self.water + .9 or self.sdf_half[b].min() < .3:
                     continue
@@ -410,7 +412,10 @@ class Bake:
                     continue
                 break
             else:
-                raise SystemExit(f"{self.key}: no room for {name or piece}")
+                if name:
+                    raise SystemExit(f"{self.key}: no room for {name}")
+                self.report.append(f"no room for a {piece} on {rn}")
+                continue
             y = float(r["h"][i])
             self.occ[a] = True; self.occ[b] = True
             if store:  # keep the counter in view: no bushes between it and the street
@@ -429,6 +434,11 @@ class Bake:
             tint = self.L["walls"][self.tone.integers(len(self.L["walls"]))]
             self.add(full, x, y, z, yaw, color=[int(tint[j:j + 2], 16) / 255 for j in (1, 3, 5)], seed=float(self.tone.random()))
             w, d = (KIT[full.split("/")[0]][full.split("/")[1]]["w"] - .7, 2.4) if store else (1.6, .8)
+            if "pigpen" in full:
+                self.colliders.append([x, y + .6, z, yaw, 5.0, 1.4, 4.0])
+                for species, u, v in [("pig", -.9, -.5), ("pig", 1.0, .1)][: 1 + int(self.tone.random() < .6)] + [("piglet", .2 + .5 * q, -.7 + .45 * q) for q in range(int(self.tone.integers(2, 5)))]:
+                    self.animals.append([species, round(x + math.cos(yaw) * u + math.sin(yaw) * v, 2), round(y + .03, 2), round(z - math.sin(yaw) * u + math.cos(yaw) * v, 2), .55])
+                continue
             self.colliders.append([x, y + 1.2, z, yaw, w, 2.6, d])
             for s in self.shops:
                 if name and s["name"] == name and not store:
@@ -827,6 +837,7 @@ class Bake:
         """Street cats, chickens and mountain goats; a separate random stream keeps the scenery as it was."""
         r = np.random.default_rng(self.L["seed"] + 99)
         for species, count, e0, e1, where in self.L.get("wildlife", []):
+            species, _, brood = species.partition("+")  # "hen+chick" keeps her young around her
             got = 0
             for x, z in r.uniform(-240, 240, (40000, 2)):
                 if got >= count:
@@ -837,6 +848,11 @@ class Bake:
                 if any(math.hypot(x - a[1], z - a[3]) < 3 for a in self.animals):
                     continue
                 self.animals.append([species, round(float(x), 2), round(float(self.h(x, z)), 2), round(float(z), 2)])
+                for _ in range(int(r.integers(3, 6)) if brood else 0):
+                    a, q = r.uniform(0, 2 * math.pi), r.uniform(.4, 1.0)
+                    u, v = float(x + math.cos(a) * q), float(z + math.sin(a) * q)
+                    if self.free(u, v, .2) and self.E(u, v) > .5 and where(u, v, float(self.h(u, v))):
+                        self.animals.append([brood, round(u, 2), round(float(self.h(u, v)), 2), round(v, 2), .8])
                 got += 1
 
     def boats(self):
@@ -937,6 +953,10 @@ class Bake:
         for l in self.quaylines:
             d = cKDTree(l).query(np.stack([gx, gz], -1).reshape(-1, 2), distance_upper_bound=4, workers=4)[0].reshape(1024, 1024)
             lush[d < (2.9 if self.L.get("quays") else 2.0)] = 0
+        if self.L.get("yards"):  # poultry and pigs scratch the ground bare around them
+            spots = [(a[1], a[3]) for a in self.animals if a[0] in ("hen", "chick", "rooster", "pig", "piglet")]
+            d = cKDTree(spots).query(np.stack([gx, gz], -1).reshape(-1, 2), distance_upper_bound=4, workers=4)[0].reshape(1024, 1024)
+            lush = lush * (.10 + .90 * ss(1.1, 2.3, d + (fbm(gx, gz, 3, 5) - .5) * 1.4))
         shade = nd.gaussian_filter(self.occ.astype(float), 2.2) * .8
         for x, z, s in self.shade:
             i, j = int((z + HALF) * 2), int((x + HALF) * 2)
@@ -1073,7 +1093,7 @@ class Bake:
         for k, v in self.inst.items():
             g = "houses" if any(s in k for s in ("house", "shop", "block")) else k.split("/")[0]
             c[g] = c.get(g, 0) + len(v)
-        return f"{self.key}: {self.report[0]}; {c}; lamps {len(self.lamps)}; colliders {len(self.colliders)}; extras {self.mesh.triangles()} tris"
+        return f"{self.key}: {"; ".join(self.report)}; {c}; lamps {len(self.lamps)}; colliders {len(self.colliders)}; extras {self.mesh.triangles()} tris"
 
 
 def bake(key):

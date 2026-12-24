@@ -64,7 +64,7 @@ def motor(s):
     trim = s.get("trim")
     c.add(skin, h, trim if trim else (lambda p, n: np.broadcast_to(W1, (len(p), 3))), .32, (0, 0), True)
     c.add(both(body.grow(-.05), rbox((0, .36, 0), (w - .06, .16, s["front"] + .35), .02)), .05, BLACK, .9, FIX, True)
-    out = lambda e: cabin.grow(e)
+    out = lambda e: cut(cabin.grow(e), *[q.grow(.03) for q in s.get("cuts", [])])  # glass never fills an open cabin
     for g in s["side"]:
         c.add(both(out(.0050), panel(grow2(g, .022), 0, -BIG, BIG), Shape(lambda p: .30 * cw - np.abs(p[:, 0]), [-BIG] * 3, [BIG] * 3)), GH, BLACK, .5, FIX)
         c.add(both(out(.0130), panel(g, 0, -BIG, BIG), Shape(lambda p: .30 * cw - np.abs(p[:, 0]), [-BIG] * 3, [BIG] * 3)), GH, GLASS, .08, (2, 0))
@@ -259,8 +259,8 @@ def boxy(kind):
     return c, rig
 
 
-def sitter(c, at, s, lean=8, reach=(.20, .28, .30), scale=.9, region=(5, 0)):
-    """A seated driver, merged into the vehicle."""
+def sitter(c, at, s, lean=8, reach=(.20, .28, .30), scale=.9, region=(5, 0), yaw=0, coarse=1.0):
+    """A seated driver or passenger, merged into the vehicle."""
     import people as P
     d = Clay(1.0)
     skin, top, leg = hexc(P.SKIN[s["skin"]]), hexc(s["top_col"]), hexc(s["bottom_col"])
@@ -272,11 +272,11 @@ def sitter(c, at, s, lean=8, reach=(.20, .28, .30), scale=.9, region=(5, 0)):
     d.add(mirror(ell((hx, .90 + hy, hz + .035), (.036, .036, .042))), .012, skin, .55, (0, 0), True)
     d.add(mirror(chain([V(.085, .92, .0), V(.120, .93, .40), V(.110, .52, .42)], [.090, .070, .050], k=.03)), .020, leg, .88, (0, 0), True)
     d.add(mirror(ell((.110, .47, .47), (.045, .042, .105))), .014, hexc(s.get("shoe_col", "2c2c30")), .6, (0, 0), True)
-    M = T(*at) @ S(scale) @ T(0, -.92, 0)
+    M = T(*at) @ R("y", yaw) @ S(scale) @ T(0, -.92, 0)
     inv = np.linalg.inv(M)
     for shape, h, col, rough, _, solid in d.pieces:
         fn = (lambda p, n, f=col: f(p @ inv[:3, :3].T + inv[:3, 3], n)) if callable(col) else col
-        c.pieces.append((shape.moved(M), h * scale, fn, rough, region, solid))
+        c.pieces.append((shape.moved(M), h * scale * coarse, fn, rough, region, solid))
 
 
 DRIVER = dict(skin="tan", hair="short", hair_col="17120f", smile=1.0, top_col="f0e6d2", bottom_col="4a5a70", shoe_col="2c2c30", nose=1.1, short_sleeves=True)
@@ -362,13 +362,16 @@ def jeepney():
         o = np.broadcast_to(W1, (len(p), 3)).copy()
         o = np.where(y > 1.86, cream, o)
         o = np.where((y > 1.72) & (y < 1.86), np.where(np.sin(z * 22 + p[:, 0:1] * 22) > 0, red, gold), o)
-        return o
-    rows = [.42, -.22, -.86, -1.50]
+        inside = (np.abs(p[:, 0:1]) < .752) & (y > .62) & (y < 1.945) & (z < .33) & (z > -2.15)
+        return np.where(inside, W1 * .62, o)
+    # The passenger cabin is hollow: no glass at the sides, no door at the back.
+    rows = [.22, -.37, -.96, -1.55]
+    hollow = [rbox((0, 1.285, -.92), (.745, .645, 1.22), .05), rbox((0, 1.215, -2.35), (.54, .575, .42), .06), *[rbox((0, 1.45, z - .26), (1.3, .235, .26), .05) for z in rows]]
     c, rig, body = motor(dict(w=.88, h=.038, r=.34, front=1.52, back=1.32, belt=1.10, lean=.04, nose=.10, kl=.08, rl=.06, rc=.07, kc=.09, join=.03, trim=art,
         lower=[(.36, -2.26), (.36, 1.94), (.66, 2.00), (1.02, 1.96), (1.10, 1.02), (1.12, -2.24), (.60, -2.30)],
         cabin=[(.96, 1.10), (1.12, 1.04), (1.72, .92), (1.98, .98), (2.04, .60), (2.04, -2.10), (1.94, -2.24), (.96, -2.24)],
-        side=[[(1.18, .88), (1.66, .80), (1.66, .46 + .02), (1.18, .48)]] + [[(1.18, z), (1.66, z), (1.66, z - .56), (1.18, z - .56)] for z in rows],
-        screen=[(-.70, 1.18), (.70, 1.18), (.69, 1.66), (-.69, 1.66)], rear=[(-.42, .72), (.42, .72), (.40, 1.68), (-.40, 1.68)],
+        side=[[(1.18, .88), (1.66, .80), (1.66, .46 + .02), (1.18, .48)]], cuts=hollow,
+        screen=[(-.70, 1.18), (.70, 1.18), (.69, 1.66), (-.69, 1.66)], rear=None,
         lamp=(.60, .84, .105), indicator=(.78, .66), tail=(.72, .74, .055, .10), grille=(.82, .34, .13), mirror=(.98, 1.34), by=.48, plate=.50, hub=CHROME))
     zs = np.linspace(-2.24, 1.86, 34)
     for lo, hi, col in ((-.115, -.050, red), (-.040, -.005, gold), (.005, .035, cream), (.045, .080, blue)):
@@ -396,8 +399,23 @@ def jeepney():
     for i in range(14):  # streamers at the mirrors
         sx = -1 if i % 2 else 1
         c.add(cap((sx * .96, 1.30, 1.00 - .016 * i), (sx * (.98 + .02 * (i % 3)), .98 - .03 * (i % 4), .94 - .03 * i), .010, .006), .009, k[i % 4], .7, FIX)
-    c.add(join(rbox((0, .44, -2.40), (.42, .025, .12), .015), mirror(cap((.40, .44, -2.40), (.44, .72, -2.25), .014)), k=.01), .016, CHROME, .3, FIX, True)
-    rig.update(length=4.7)
+    # climb in at the back: a low step, grab bars either side of the opening, rails along the ceiling
+    c.add(join(rbox((0, .33, -2.50), (.50, .022, .13), .015), mirror(cap((.44, .33, -2.50), (.44, .52, -2.30), .018)), k=.01), .016, CHROME, .3, FIX, True)
+    c.add(join(*[cap((-.42 + i * .12, .358, -2.60), (-.42 + i * .12, .358, -2.41), .006) for i in range(8)]), .008, BLACK * 2, .8, FIX)
+    c.add(mirror(chain([V(.60, .86, -2.27), V(.60, .90, -2.34), V(.60, 1.66, -2.32), V(.60, 1.70, -2.25)], [.017] * 4)), .014, CHROME, .25, FIX)
+    c.add(mirror(chain([V(.27, 1.93, .16), V(.27, 1.84, .10), V(.27, 1.84, -2.02), V(.27, 1.93, -2.08)], [.014] * 4)), .013, CHROME, .25, FIX)
+    c.add(rbox((0, 1.90, -2.262), (.60, .060, .022), .014), .016, lambda p, n: np.where(np.abs(p[:, 0:1]) < .54, hexc("ffdf8a"), red), .4, (6, 0))
+    c.add(join(*[cap((-.42 + i * .12, 1.875, -2.287), (-.42 + i * .12 + .05 * ((i * 5) % 3 - 1), 1.925, -2.287), .010) for i in range(8)]), .009, blue, .5, FIX)
+    vinyl = hexc("a8322c")
+    for sx in (-1, 1):
+        c.add(rbox((sx * .535, .985, -.93), (.205, .055, 1.12), .035).bumps(lambda p: np.cos(p[:, 2] * 24), .004), .026, vinyl, .45, FIX, True)
+        c.add(rbox((sx * .720, 1.105, -.93), (.035, .085, 1.12), .025), .026, vinyl, .45, FIX)
+        c.add(rbox((sx * .60, .78, -.93), (.13, .16, 1.10), .02), .040, hexc("8a8f90"), .5, FIX, True)
+        c.add(cap((sx * .835, 1.715, .20), (sx * .835, 1.715, -2.06), .030).bumps(lambda p: np.sin(p[:, 2] * 40), .003), .020, cream, .8, FIX)  # rolled rain curtain
+    tee = dict(skin="tan", hair="short", hair_col="17120f", smile=1.0, shoe_col="8a5a36", nose=1.1, short_sleeves=True)
+    for x, z, who in ((-1, -.10, dict(tee, top_col="2f8a84", bottom_col="4a5a70")), (1, -.62, dict(tee, fem=True, hair="pony", top_col="e8b04a", bottom_col="6a4a6a")), (-1, -1.28, dict(tee, skin="brown", hat="cap", hat_col="f4ead2", top_col="d8553a", bottom_col="3f4a44")), (1, -1.72, dict(tee, hair="long", fem=True, top_col="f4ead2", bottom_col="35649a"))):
+        sitter(c, (x * .56, 1.06, z), who, reach=(.13, .13, .34), scale=.80, yaw=-90 * x, coarse=1.8)
+    rig.update(length=4.9)
     return c, rig
 
 

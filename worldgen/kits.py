@@ -1586,6 +1586,37 @@ def tindahan(seed=0, w=3.2, d=2.4, roof="nipa"):
     return m
 
 
+def pigpen(seed=0, w=4.8, d=3.8):
+    """Backyard sty: bamboo rails, a trough and a nipa lean-to."""
+    m = Mesh(); r = np.random.default_rng(seed)
+    m.box((0, -.72, 0), (w, 1.5, d), "stone", (.62, .52, .42))
+    for z in (-d / 2, d / 2):
+        for x in np.linspace(-w / 2, w / 2, 5):
+            bamboo(m, (x, -.4, z), (x, 1.02 + r.uniform(-.04, .08), z), .045)
+        for y in (.24, .50, .76):
+            bamboo(m, (-w / 2 - .15, y + r.uniform(-.02, .02), z + .05), (w / 2 + .15, y + r.uniform(-.02, .02), z + .05), .032)
+    for x in (-w / 2, w / 2):
+        bamboo(m, (x, -.4, 0), (x, 1.05, 0), .045)
+        for y in (.24, .50, .76):
+            bamboo(m, (x + .05, y + r.uniform(-.02, .02), -d / 2 - .1), (x + .05, y + r.uniform(-.02, .02), d / 2 + .1), .032)
+    for x in (-w / 2, -.2):  # shade over the back corner
+        bamboo(m, (x, 0, -d / 2), (x, 1.75, -d / 2), .045); bamboo(m, (x, 0, -.35), (x, 2.05, -.35), .045)
+    n = 9
+    for i in range(n):
+        x0, x1 = -w / 2 - .3 + i * (w / 2 + .5) / n, -w / 2 - .3 + (i + 1.1) * (w / 2 + .5) / n
+        j, c = r.uniform(-.05, .05), np.ones(3) * r.uniform(.85, 1.12)
+        q = [(x0, 2.18 + j, .05), (x1, 2.18 - j, .05), (x1, 1.72, -d / 2 - .4), (x0, 1.72, -d / 2 - .4)]
+        m.poly(q, "thatch", c); m.poly([(a, b - .06, e) for a, b, e in q][::-1], "thatch", c * .6)
+    m.box((1.15, .16, d / 2 - .42), (1.7, .24, .42), "wood", (1.05, .95, .8), skip="Y", ch=.01)
+    m.poly([(.36, .286, d / 2 - .24), (1.94, .286, d / 2 - .24), (1.94, .286, d / 2 - .60), (.36, .286, d / 2 - .60)], "paint", hexc("b89a62"))
+    for _ in range(16):
+        ball(m, r.uniform(.45, 1.85), .295, d / 2 - .42 + r.uniform(-.13, .13), r.uniform(.03, .05), hexc(r.choice(["7fa84a", "d8b45a", "c8643a"])))
+    for _ in range(26):  # straw
+        x, z, a = r.uniform(-w / 2 + .3, -.3), r.uniform(-d / 2 + .3, .1), r.uniform(0, 6.28)
+        m.tube([(x, .05, z), (x + math.cos(a) * .3, .06, z + math.sin(a) * .3)], .010, "paint", hexc("d9bc6a"), 3)
+    return m
+
+
 # ================================================================== Vernara
 
 def laundry(m, r, u0, u1, v, z=.55):
@@ -2198,6 +2229,7 @@ KITS = {
         "shop_0": (bahay_na_bato, dict(seed=20, w=8.6, d=8.5, shop=True)), "shop_1": (barrio_house, dict(seed=21, w=7.0, d=8, floors=2, shop=True)), "shop_2": (barrio_house, dict(seed=22, w=7.4, d=8, shop=True)),
         "church": (mayari_church, {}), "court": (court, {}), "kiosk": (kiosk, {}), "parol": (parol_lamp, {}), "banderitas": (banderitas, {}),
         "cart_fishball": (cart_fishball, {}), "cart_ihaw": (cart_ihaw, {}), "cart_sorbetes": (cart_sorbetes, {}), "cart_taho": (cart_taho, {}), "cart_turon": (cart_turon, {}), "cart_buko": (cart_buko, {}),
+        "pigpen": (pigpen, {}),
         "tindahan_0": (tindahan, dict(seed=0)), "tindahan_1": (tindahan, dict(seed=1, roof="tin")), "tindahan_2": (tindahan, dict(seed=2, w=3.6, roof="tin")), "tindahan_3": (tindahan, dict(seed=4, w=3.4)),
         **{f"bangka_{i}": (bangka, dict(seed=i)) for i in range(4)}, **{f"paraw_{i}": (bangka, dict(seed=i, sail=True)) for i in range(2)},
         "karst_0": (karst, dict(seed=1, rad=9, hh=26)), "karst_1": (karst, dict(seed=5, rad=13, hh=38)), "karst_2": (karst, dict(seed=9, rad=7, hh=17)),

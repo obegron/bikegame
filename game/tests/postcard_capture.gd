@@ -40,6 +40,8 @@ func _run() -> void:
 	root.add_child(life)
 	life.setup(world, camera)
 	for view in _arg("views", "start,p0,p2,d1,d4,d6").split(";" if ";" in _arg("views", "") else ","):
+		var behind := -1.0 if view.ends_with("~") else 1.0  # near:car0~ looks from behind
+		view = view.trim_suffix("~")
 		if view.begins_with("near:"):
 			var kind := view.trim_prefix("near:").rstrip("0123456789")
 			var list: Array = {"car": life.cars, "walker": life.walkers, "herd": life._herd, "vendor": life.vendors}[kind]
@@ -47,7 +49,7 @@ func _run() -> void:
 			var subject: Node3D = entry.get("body", entry.get("node"))
 			var tall: float = {"car": 1.6, "walker": 1.7, "vendor": 1.7, "herd": float(entry.get("hip", 1.0)) * 1.9}[kind]
 			for i in 25:
-				camera.global_position = subject.global_position + subject.global_basis.orthonormalized() * Vector3(tall * (-0.2 if kind == "vendor" else 1.1), 0, -tall * 2.4) + Vector3.UP * maxf(tall * 0.8, 0.5)
+				camera.global_position = subject.global_position + subject.global_basis.orthonormalized() * Vector3(tall * (-0.2 if kind == "vendor" else 1.1), 0, -tall * 2.4 * behind) + Vector3.UP * maxf(tall * 0.8, 0.5)
 				camera.look_at(subject.global_position + Vector3.UP * tall * 0.45)
 				await process_frame
 		elif view.begins_with("cam:"):
@@ -68,7 +70,8 @@ func _run() -> void:
 		mood.place_lamps()
 		for i in (40 if not view.begins_with("near:") else 3):
 			await process_frame
-		root.get_texture().get_image().save_png("%s/%s_%s.png" % [out, id, view.trim_prefix("near:").left(9).replace(":", "_").replace("/", "_") if not view.begins_with("cam") else "cam" + str(hash(view) % 1000)])
+		var title := "cam" + str(hash(view) % 1000) if view.begins_with("cam") else view.trim_prefix("near:").left(9).replace(":", "_").replace("/", "_")
+		root.get_texture().get_image().save_png("%s/%s_%s%s.png" % [out, id, title, "" if behind > 0.0 else "_rear"])
 	var t1 := Time.get_ticks_usec()
 	for i in 60:
 		await process_frame
